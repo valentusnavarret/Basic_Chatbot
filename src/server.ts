@@ -1,6 +1,6 @@
 import express from "express";
 import { z } from "zod";
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHmac, scryptSync, timingSafeEqual } from "node:crypto";
 import { config, assertProductionConfig } from "./config";
 import { query } from "./db";
 import { getBusinessByPhoneNumberId, listBusinesses, saveBusiness } from "./businesses";
@@ -9,71 +9,66 @@ import { extractWhatsAppMessages, sendWhatsAppText } from "./whatsapp";
 
 const app = express();
 app.set("trust proxy", 1);
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "1mb", verify: (req, _res, buf) => { (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf); } }));
 app.use(express.static("public"));
 
 const COOKIE_NAME = "basic_chatbot_admin";
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const chatAttempts = new Map<string, { count: number; resetAt: number }>();
 
 function safeEqual(a: string, b: string) {
-  const aa = Buffer.from(a);
-  const bb = Buffer.from(b);
+  const aa = Buffer.from(a); const bb = Buffer.from(b);
   return aa.length === bb.length && timingSafeEqual(aa, bb);
 }
-
 function verifyPassword(password: string, stored: string) {
-  // Formato: scrypt$<salt hex>$<hash hex>. Generar con scripts/hash-password.mjs.
   const parts = stored.split("$");
   if (parts.length !== 3 || parts[0] !== "scrypt") return false;
-  try {
-    const actual = scryptSync(password, Buffer.from(parts[1], "hex"), 64).toString("hex");
-    return safeEqual(actual, parts[2]);
-  } catch {
-    return false;
-  }
+  try { return safeEqual(scryptSync(password, Buffer.from(parts[1], "hex"), 64).toString("hex"), parts[2]); }
+  catch { return false; }
 }
-
-function sign(payload: string) {
-  return createHmac("sha256", config.adminSessionSecret).update(payload).digest("hex");
-}
-
+function sign(payload: string) { return createHmac("sha256", config.adminSessionSecret).update(payload).digest("hex"); }
 function makeSession(username: string) {
   const payload = Buffer.from(JSON.stringify({ username, exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS })).toString("base64url");
   return `${payload}.${sign(payload)}`;
 }
-
-function validSession(token: string | undefined) {
-  if (!token || !config.adminSessionSecret) return false;
-  const [payload, signature, extra] = token.split(".");
-  if (!payload || !signature || extra) return false;
-  if (!safeEqual(sign(payload), signature)) return false;
-  try {
-    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { username?: string; exp?: number };
-    return data.username === config.adminUsername && typeof data.exp === "number" && data.exp > Date.now() / 1000;
-  } catch {
-    return false;
-  }
-}
-
 function readCookie(req: express.Request, name: string) {
-  const raw = req.headers.cookie || "";
-  for (const part of raw.split(";")) {
-    const index = part.indexOf("=");
-    if (index < 0) continue;
+  for (const part of (req.headers.cookie || "").split(";")) {
+    const index = part.indexOf("="); if (index < 0) continue;
     if (part.slice(0, index).trim() === name) return decodeURIComponent(part.slice(index + 1).trim());
   }
   return undefined;
 }
-
+function validSession(token: string | undefined) {
+  if (!token || !config.adminSessionSecret) return false;
+  const [payload, signature, extra] = token.split(".");
+  if (!payload || !signature || extra || !safeEqual(sign(payload), signature)) return false;
+  try {
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { username?: string; exp?: number };
+    return data.username === config.adminUsername && typeof data.exp === "number" && data.exp > Date.now() / 1000;
+  } catch { return false; }
+}
 function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
   if (!validSession(readCookie(req, COOKIE_NAME))) return res.status(401).json({ error: "Sesión no válida o vencida." });
   next();
 }
-
 function setSessionCookie(res: express.Response, value: string) {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
   res.setHeader("Set-Cookie", `${COOKIE_NAME}=${encodeURIComponent(value)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SECONDS}${secure}`);
+}
+function hitLimit(store: Map<string, { count: number; resetAt: number }>, key: string, max: number, windowMs: number) {
+  const now = Date.now(); const current = store.get(key);
+  if (!current || current.resetAt <= now) { store.set(key, { count: 1, resetAt: now + windowMs }); return false; }
+  current.count += 1; return current.count > max;
+}
+function webhookSignatureValid(req: express.Request) {
+  if (!config.metaAppSecret) return false;
+  const signature = req.header("x-hub-signature-256") || "";
+  if (!signature.startsWith("sha256=")) return false;
+  const raw = (req as express.Request & { rawBody?: Buffer }).rawBody;
+  if (!raw) return false;
+  const expected = "sha256=" + createHmac("sha256", config.metaAppSecret).update(raw).digest("hex");
+  return safeEqual(expected, signature);
 }
 
 app.get("/health", (_req, res) => res.json({ ok: true, service: "Basic Chatbot", timestamp: new Date().toISOString() }));
@@ -81,24 +76,14 @@ app.get("/admin", (_req, res) => res.sendFile("admin.html", { root: "public" }))
 
 app.post("/api/admin/login", (req, res) => {
   const ip = req.ip || "unknown";
-  const now = Date.now();
-  const attempt = loginAttempts.get(ip);
-  if (attempt && attempt.resetAt > now && attempt.count >= 8) return res.status(429).json({ error: "Demasiados intentos. Esperá 15 minutos." });
-
+  if (hitLimit(loginAttempts, ip, 8, 15 * 60 * 1000)) return res.status(429).json({ error: "Demasiados intentos. Esperá 15 minutos." });
   const parsed = z.object({ username: z.string().min(1).max(100), password: z.string().min(1).max(200) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Completá usuario y contraseña." });
   const valid = safeEqual(parsed.data.username, config.adminUsername) && verifyPassword(parsed.data.password, config.adminPasswordHash);
-  if (!valid) {
-    const current = attempt && attempt.resetAt > now ? attempt : { count: 0, resetAt: now + 15 * 60 * 1000 };
-    current.count += 1;
-    loginAttempts.set(ip, current);
-    return res.status(401).json({ error: "Usuario o contraseña incorrectos." });
-  }
-  loginAttempts.delete(ip);
-  setSessionCookie(res, makeSession(config.adminUsername));
+  if (!valid) return res.status(401).json({ error: "Usuario o contraseña incorrectos." });
+  loginAttempts.delete(ip); setSessionCookie(res, makeSession(config.adminUsername));
   return res.json({ ok: true, username: config.adminUsername });
 });
-
 app.get("/api/admin/me", requireAdmin, (_req, res) => res.json({ authenticated: true, username: config.adminUsername }));
 app.post("/api/admin/logout", (_req, res) => {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
@@ -107,36 +92,67 @@ app.post("/api/admin/logout", (_req, res) => {
 });
 
 app.get("/webhook", (req, res) => {
-  const mode = req.query["hub.mode"];
-  const token = req.query["hub.verify_token"];
-  const challenge = req.query["hub.challenge"];
+  const mode = req.query["hub.mode"]; const token = req.query["hub.verify_token"]; const challenge = req.query["hub.challenge"];
   if (mode === "subscribe" && token === config.verifyToken) return res.status(200).send(challenge);
   return res.sendStatus(403);
 });
-
 app.post("/webhook", async (req, res) => {
-  res.sendStatus(200);
+  if (!webhookSignatureValid(req)) return res.status(401).send("Firma de Meta inválida o META_APP_SECRET no configurado.");
   try {
     const messages = extractWhatsAppMessages(req.body);
     for (const item of messages) {
-      if (item.message.type !== "text" || !item.message.text?.body) continue;
+      if (!item.message.id || item.message.type !== "text" || !item.message.text?.body) continue;
       const business = await getBusinessByPhoneNumberId(item.phoneNumberId);
       if (!business) { console.warn("No hay negocio configurado para phone_number_id", item.phoneNumberId); continue; }
-      const result = await chat(business.slug, item.message.from, item.message.text.body);
-      await sendWhatsAppText(item.phoneNumberId, item.message.from, result.reply);
+      const inserted = await query("INSERT INTO webhook_messages(message_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING message_id", [item.message.id]);
+      if (!inserted.rowCount) continue;
+      try {
+        const result = await chat(business.slug, item.message.from, item.message.text.body);
+        await sendWhatsAppText(item.phoneNumberId, item.message.from, result.reply);
+      } catch (processingError) {
+        await query("DELETE FROM webhook_messages WHERE message_id=$1", [item.message.id]);
+        throw processingError;
+      }
     }
-  } catch (error) { console.error("Error procesando webhook de WhatsApp:", error); }
+    return res.sendStatus(200);
+  } catch (error) {
+    console.error("Error procesando webhook de WhatsApp:", error);
+    return res.status(500).send("Error procesando webhook.");
+  }
 });
 
 app.post("/api/chat/:slug", async (req, res) => {
+  const ip = req.ip || "unknown";
+  if (hitLimit(chatAttempts, `${ip}:${req.params.slug}`, 30, 60 * 1000)) return res.status(429).json({ error: "Demasiados mensajes. Esperá un momento e intentá nuevamente." });
   const parsed = z.object({ message: z.string().trim().min(1).max(4000), sessionId: z.string().trim().min(1).max(120) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Mensaje o sesión inválidos." });
-  try {
-    const result = await chat(req.params.slug, parsed.data.sessionId, parsed.data.message);
-    return res.json(result);
-  } catch (error) {
+  try { return res.json(await chat(req.params.slug, parsed.data.sessionId, parsed.data.message)); }
+  catch (error) {
     const message = error instanceof Error ? error.message : "Error interno";
     return res.status(message.includes("negocio activo") ? 404 : 500).json({ error: message });
+  }
+});
+
+
+// El navegador consulta esta ruta para recibir respuestas del asesor sin recargar la página.
+app.get("/api/chat/:slug/:sessionId/messages", async (req, res) => {
+  const slug = String(req.params.slug || "");
+  const sessionId = String(req.params.sessionId || "");
+  if (!/^[a-z0-9-]{3,50}$/.test(slug) || !/^[a-zA-Z0-9_-]{8,120}$/.test(sessionId)) {
+    return res.status(400).json({ error: "Identificador de conversación inválido." });
+  }
+  try {
+    const result = await query<{ messages: Array<{ role: string; content: string }>; human_handoff: boolean }>(
+      `SELECT c.messages, c.human_handoff
+       FROM conversations c JOIN businesses b ON b.id=c.business_id
+       WHERE b.slug=$1 AND c.customer_id=$2 AND b.active=TRUE LIMIT 1`,
+      [slug, sessionId]
+    );
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    return res.json({ messages: result.rows[0]?.messages || [], handoff: result.rows[0]?.human_handoff || false });
+  } catch (error) {
+    console.error("Error consultando mensajes:", error);
+    return res.status(500).json({ error: "No se pudieron consultar los mensajes." });
   }
 });
 
@@ -149,28 +165,79 @@ const businessSchema = z.object({
   objective: z.string().max(1000).default("Atender consultas y captar potenciales clientes"),
   tone: z.string().max(500).default("Amable y profesional"), phone_number_id: z.string().max(100).nullable().optional()
 });
-
 app.get("/api/admin/businesses", requireAdmin, async (_req, res) => {
-  try { res.json(await listBusinesses()); }
-  catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
+  try { res.json(await listBusinesses()); } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
 });
 app.post("/api/admin/businesses", requireAdmin, async (req, res) => {
   const parsed = businessSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  try { res.status(201).json(await saveBusiness(parsed.data)); }
-  catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
+  try { res.status(201).json(await saveBusiness(parsed.data)); } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
+});
+app.put("/api/admin/businesses/:slug", requireAdmin, async (req, res) => {
+  const parsed = businessSchema.omit({ slug: true }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  try {
+    const exists = await query("SELECT id FROM businesses WHERE slug=$1", [req.params.slug]);
+    if (!exists.rowCount) return res.status(404).json({ error: "Empresa no encontrada." });
+    const data = { ...parsed.data, slug: req.params.slug };
+    const saved = await saveBusiness(data);
+    res.json(saved);
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
+});
+app.patch("/api/admin/businesses/:slug/active", requireAdmin, async (req, res) => {
+  const parsed = z.object({ active: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Estado inválido." });
+  try {
+    const r = await query("UPDATE businesses SET active=$2, updated_at=NOW() WHERE slug=$1 RETURNING slug,name,active", [req.params.slug, parsed.data.active]);
+    if (!r.rowCount) return res.status(404).json({ error: "Empresa no encontrada." });
+    res.json(r.rows[0]);
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
 });
 app.get("/api/admin/conversations", requireAdmin, async (_req, res) => {
   try {
-    const r = await query(`SELECT c.id, c.customer_id, c.messages, c.human_handoff, c.updated_at, b.name AS business_name, b.slug AS business_slug FROM conversations c JOIN businesses b ON b.id=c.business_id ORDER BY c.updated_at DESC LIMIT 200`);
+    const r = await query(`SELECT c.id,c.customer_id,c.messages,c.human_handoff,c.updated_at,b.name AS business_name,b.slug AS business_slug,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id ORDER BY c.updated_at DESC LIMIT 200`);
     res.json(r.rows);
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
+});
+app.post("/api/admin/conversations/:id/reply", requireAdmin, async (req, res) => {
+  const parsed = z.object({ message: z.string().trim().min(1).max(4000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "La respuesta no puede estar vacía." });
+  try {
+    const found = await query<{ id: string; customer_id: string; messages: Array<{role:string;content:string}>; phone_number_id: string | null }>(
+      `SELECT c.id,c.customer_id,c.messages,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id WHERE c.id=$1`, [req.params.id]);
+    const conversation = found.rows[0];
+    if (!conversation) return res.status(404).json({ error: "Conversación no encontrada." });
+    if (conversation.phone_number_id) await sendWhatsAppText(conversation.phone_number_id, conversation.customer_id, parsed.data.message);
+    const messages = [...(conversation.messages || []), { role: "human", content: parsed.data.message }].slice(-24);
+    await query("UPDATE conversations SET messages=$2::jsonb,human_handoff=TRUE,updated_at=NOW() WHERE id=$1", [req.params.id, JSON.stringify(messages)]);
+    res.json({ ok: true, sentToWhatsApp: Boolean(conversation.phone_number_id), deliveredToWeb: !conversation.phone_number_id, messages });
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo enviar la respuesta." }); }
+});
+app.post("/api/admin/conversations/:id/resume", requireAdmin, async (req, res) => {
+  try {
+    const found = await query<{ id: string; messages: Array<{role:string;content:string}> }>(
+      "SELECT id,messages FROM conversations WHERE id=$1", [req.params.id]);
+    const conversation = found.rows[0];
+    if (!conversation) return res.status(404).json({ error: "Conversación no encontrada." });
+    const messages = [...(conversation.messages || []), {
+      role: "assistant", content: "¡Ya estoy de vuelta! A partir de ahora vuelvo a atenderte automáticamente. Si necesitás hablar con una persona, podés pedírmelo cuando quieras."
+    }].slice(-24);
+    await query("UPDATE conversations SET messages=$2::jsonb,human_handoff=FALSE,updated_at=NOW() WHERE id=$1", [req.params.id, JSON.stringify(messages)]);
+    res.json({ ok: true, messages });
   } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
 });
 app.get("/api/admin/leads", requireAdmin, async (_req, res) => {
   try {
-    const r = await query("SELECT l.*, b.name AS business_name FROM leads l JOIN businesses b ON b.id=l.business_id ORDER BY l.created_at DESC LIMIT 200");
+    const r = await query("SELECT l.*,b.name AS business_name FROM leads l JOIN businesses b ON b.id=l.business_id ORDER BY l.created_at DESC LIMIT 200");
     res.json(r.rows);
   } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
+});
+app.delete("/api/admin/leads/:id", requireAdmin, async (req, res) => {
+  try {
+    const r = await query("DELETE FROM leads WHERE id=$1 RETURNING id", [req.params.id]);
+    if (!r.rowCount) return res.status(404).json({ error: "Potencial cliente no encontrado." });
+    res.json({ ok: true, deletedId: r.rows[0].id });
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo quitar el potencial cliente." }); }
 });
 
 async function start() {

@@ -1,8 +1,8 @@
 {
-  "name": "chatbotwsp-universal",
+  "name": "basic-chatbot-calcetinfixs",
   "version": "1.0.0",
   "private": true,
-  "description": "MVP multiempresa de ChatbotWSP",
+  "description": "Basic Chatbot multiempresa de CalcetinFixs",
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",

@@ -5,4 +5,4 @@ export type Business = {
   phone_number_id: string | null; active: boolean;
 };
 
-export type ChatMessage = { role: "user" | "assistant"; content: string };
+export type ChatMessage = { role: "user" | "assistant" | "human"; content: string };

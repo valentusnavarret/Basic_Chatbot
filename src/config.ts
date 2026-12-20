@@ -12,12 +12,12 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL || "",
   groqKey: process.env.GROQ_API_KEY || "",
   groqModel: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
-  adminKey: process.env.ADMIN_API_KEY || "",
   adminUsername: process.env.ADMIN_USERNAME || "",
   adminPasswordHash: process.env.ADMIN_PASSWORD_HASH || "",
   adminSessionSecret: process.env.ADMIN_SESSION_SECRET || "",
   verifyToken: process.env.WEBHOOK_VERIFY_TOKEN || "",
   metaToken: process.env.META_ACCESS_TOKEN || "",
+  metaAppSecret: process.env.META_APP_SECRET || "",
   graphVersion: process.env.META_GRAPH_VERSION || "v23.0"
 };
 

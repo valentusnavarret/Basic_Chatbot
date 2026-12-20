@@ -1,79 +1,92 @@
 const form = document.getElementById("chatform");
 const input = document.getElementById("message");
 const box = document.getElementById("messages");
-
-const sessionId =
-  localStorage.getItem("cwsp-demo-session") || `demo-${crypto.randomUUID()}`;
-
+const sessionId = localStorage.getItem("cwsp-demo-session") || `demo-${crypto.randomUUID()}`;
 localStorage.setItem("cwsp-demo-session", sessionId);
+let lastRendered = "";
+let polling = false;
+let currentHandoff = false;
 
 function addMessage(text, who, extraClass = "") {
   const row = document.createElement("div");
   row.className = `message-row ${who === "user" ? "user-row" : "bot-row"}`;
-
   const bubble = document.createElement("div");
-  bubble.className = `bubble ${who} ${extraClass}`.trim();
+  bubble.className = `bubble ${who === "user" ? "user" : "bot"} ${extraClass}`.trim();
   bubble.textContent = text;
-
   row.appendChild(bubble);
   box.appendChild(row);
   box.scrollTop = box.scrollHeight;
-
   return row;
+}
+
+function renderHistory(messages) {
+  const signature = JSON.stringify(messages || []);
+  if (signature === lastRendered) return;
+  lastRendered = signature;
+  box.replaceChildren();
+  if (!messages || messages.length === 0) {
+    addMessage("¡Hola! ¿En qué puedo ayudarte?", "bot");
+    return;
+  }
+  for (const message of messages) {
+    const role = message.role === "user" ? "user" : "bot";
+    addMessage(message.content || "", role, message.role === "human" ? "human-reply" : "");
+  }
+}
+
+async function syncConversation() {
+  if (polling) return;
+  polling = true;
+  try {
+    const response = await fetch(`/api/chat/demo/${encodeURIComponent(sessionId)}/messages`, { cache: "no-store" });
+    if (!response.ok) return;
+    const data = await response.json();
+    currentHandoff = Boolean(data.handoff);
+    renderHistory(data.messages);
+    if (data.handoff) {
+      input.placeholder = "Un asesor está atendiendo esta conversación…";
+    } else {
+      input.placeholder = "Escribí tu consulta…";
+    }
+  } catch (error) {
+    console.warn("No se pudo sincronizar la conversación:", error);
+  } finally {
+    polling = false;
+  }
 }
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-
   const message = input.value.trim();
   if (!message) return;
-
-  addMessage(message, "user");
   input.value = "";
-
   const button = form.querySelector("button");
   button.disabled = true;
   input.disabled = true;
 
-  const typing = addMessage("El asistente está escribiendo…", "bot", "typing");
-
+  // Primero se muestra el mensaje del cliente; el indicador queda debajo.
+  addMessage(message, "user");
+  const typing = currentHandoff ? null : addMessage("Estoy preparando una respuesta…", "bot", "typing");
   try {
     const response = await fetch("/api/chat/demo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message, sessionId })
     });
-
-    let data;
-    try {
-      data = await response.json();
-    } catch {
-      throw new Error("El servidor devolvió una respuesta que no se pudo interpretar.");
-    }
-
-    typing.remove();
-
-    if (!response.ok) {
-      addMessage(
-        data.error || `No se pudo completar la consulta (HTTP ${response.status}).`,
-        "bot"
-      );
-      return;
-    }
-
-    addMessage(
-      data.reply || data.error || "No recibí una respuesta. Intentá nuevamente.",
-      "bot"
-    );
+    const data = await response.json().catch(() => ({}));
+    if (typing) typing.remove();
+    if (!response.ok) throw new Error(data.error || `No se pudo completar la consulta (HTTP ${response.status}).`);
+    await syncConversation();
   } catch (error) {
-    typing.remove();
-    addMessage(
-      error.message || "No se pudo conectar con el asistente. Intentá nuevamente.",
-      "bot"
-    );
+    if (typing) typing.remove();
+    await syncConversation();
+    addMessage(error.message || "No se pudo conectar con el asistente. Intentá nuevamente.", "bot");
   } finally {
     button.disabled = false;
     input.disabled = false;
     input.focus();
   }
 });
+
+syncConversation();
+window.setInterval(syncConversation, 2000);

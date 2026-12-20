@@ -130,3 +130,9 @@ a { color: inherit; }
   .button-outline { margin-left: 0; }
   .site-footer { flex-direction: column; padding: 22px; }
 }
+
+/* Respuestas enviadas por una persona desde el panel administrativo */
+.bubble.human-reply {
+  border: 1px solid rgba(67, 170, 255, 0.38);
+  background: rgba(27, 75, 116, 0.38);
+}

@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const loginSection = $("login");
 const dashboard = $("dashboard");
+let businessCache = [];
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -47,6 +48,28 @@ function showLogin() {
   $("logout").classList.add("hidden");
 }
 
+function renderConversations(conversations) {
+  $("conversation-count").textContent = conversations.length;
+  $("handoff-count").textContent = conversations.filter(x => x.human_handoff).length;
+  $("conversation-list").innerHTML = conversations.length
+    ? conversations.slice(0, 12).map(c => {
+        const last = Array.isArray(c.messages) ? c.messages[c.messages.length - 1]?.content : "";
+        return `<div class="item"><strong>${escapeHtml(c.business_name)} · ${escapeHtml(c.customer_id)}</strong><small>${escapeHtml(last || "Sin mensajes")}</small><span class="badge">${c.human_handoff ? "Requiere atención humana" : "Automatizada"}</span><div class="item-actions"><button class="btn ghost" data-reply="${escapeHtml(c.id)}">Responder</button>${c.human_handoff ? `<button class="btn ghost" data-resume="${escapeHtml(c.id)}">Reactivar bot</button>` : ""}</div></div>`;
+      }).join("")
+    : `<p>No hay conversaciones todavía.</p>`;
+}
+
+async function refreshConversationsQuietly() {
+  if (dashboard.classList.contains("hidden") || document.hidden) return;
+  try {
+    const conversations = await api("/api/admin/conversations");
+    renderConversations(conversations);
+  } catch (error) {
+    // La actualización silenciosa no debe interrumpir el trabajo del asesor.
+    console.warn("No se pudo actualizar la lista de conversaciones:", error);
+  }
+}
+
 async function loadData() {
   $("global-error").textContent = "";
 
@@ -57,10 +80,9 @@ async function loadData() {
       api("/api/admin/leads")
     ]);
 
+    businessCache = businesses;
     $("business-count").textContent = businesses.length;
-    $("conversation-count").textContent = conversations.length;
-    $("handoff-count").textContent =
-      conversations.filter(x => x.human_handoff).length;
+
     $("lead-count").textContent = leads.length;
 
     $("business-list").innerHTML = businesses.length
@@ -70,7 +92,7 @@ async function loadData() {
               <th>Empresa</th>
               <th>Identificador</th>
               <th>Estado</th>
-              <th>WhatsApp ID</th>
+              <th>WhatsApp ID</th><th>Acciones</th>
             </tr>
           </thead>
           <tbody>
@@ -80,33 +102,14 @@ async function loadData() {
                 <td>${escapeHtml(b.slug)}</td>
                 <td>${b.active ? "Activa" : "Inactiva"}</td>
                 <td>${escapeHtml(b.phone_number_id || "—")}</td>
+                <td><button class="btn ghost" data-edit-business="${escapeHtml(b.slug)}">Editar</button> <button class="btn ghost" data-toggle-business="${escapeHtml(b.slug)}" data-active="${b.active}">${b.active ? "Desactivar" : "Activar"}</button></td>
               </tr>
             `).join("")}
           </tbody>
         </table>`
       : `<p class="muted">Todavía no hay empresas registradas.</p>`;
 
-    $("conversation-list").innerHTML = conversations.length
-      ? conversations.slice(0, 12).map(c => {
-          const last = Array.isArray(c.messages)
-            ? c.messages[c.messages.length - 1]?.content
-            : "";
-
-          return `
-            <div class="item">
-              <strong>
-                ${escapeHtml(c.business_name)} ·
-                ${escapeHtml(c.customer_id)}
-              </strong>
-              <small>${escapeHtml(last || "Sin mensajes")}</small>
-              <span class="badge">
-                ${c.human_handoff
-                  ? "Requiere atención humana"
-                  : "Automatizada"}
-              </span>
-            </div>`;
-        }).join("")
-      : `<p>No hay conversaciones todavía.</p>`;
+    renderConversations(conversations);
 
     $("lead-list").innerHTML = leads.length
       ? leads.slice(0, 12).map(l => `
@@ -118,6 +121,9 @@ async function loadData() {
               ${escapeHtml(l.business_name)} ·
               ${escapeHtml(l.need || "Sin detalle")}
             </small>
+            <div class="item-actions">
+              <button class="btn ghost" data-delete-lead="${escapeHtml(l.id)}">Quitar de potenciales</button>
+            </div>
           </div>
         `).join("")
       : `<p>No hay leads registrados todavía.</p>`;
@@ -131,6 +137,52 @@ async function loadData() {
     }
   }
 }
+
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  try {
+    if (button.dataset.editBusiness) {
+      const business = businessCache.find(item => item.slug === button.dataset.editBusiness);
+      if (!business) return;
+      const form = $("business-form");
+      for (const [key, value] of Object.entries(business)) {
+        const field = form.elements.namedItem(key);
+        if (field && "value" in field) field.value = value ?? "";
+      }
+      form.scrollIntoView({ behavior: "smooth", block: "center" });
+      $("business-feedback").textContent = "Editando " + business.name + ". Guardá el formulario para aplicar los cambios.";
+    }
+    if (button.dataset.toggleBusiness) {
+      const active = button.dataset.active !== "true";
+      await api(`/api/admin/businesses/${encodeURIComponent(button.dataset.toggleBusiness)}/active`, {
+        method: "PATCH", body: JSON.stringify({ active })
+      });
+      await loadData();
+    }
+    if (button.dataset.reply) {
+      const message = prompt("Escribí la respuesta para el cliente:");
+      if (!message || !message.trim()) return;
+      const result = await api(`/api/admin/conversations/${encodeURIComponent(button.dataset.reply)}/reply`, {
+        method: "POST", body: JSON.stringify({ message: message.trim() })
+      });
+      alert(result.sentToWhatsApp ? "Respuesta enviada por WhatsApp y guardada." : "Respuesta enviada al chat web. El cliente la verá automáticamente.");
+      await loadData();
+    }
+    if (button.dataset.resume) {
+      if (!confirm("¿Reactivar las respuestas automáticas para esta conversación?")) return;
+      await api(`/api/admin/conversations/${encodeURIComponent(button.dataset.resume)}/resume`, { method: "POST" });
+      await loadData();
+    }
+    if (button.dataset.deleteLead) {
+      if (!confirm("¿Quitar este potencial cliente de la lista? Esta acción no elimina la conversación ni el historial del chat.")) return;
+      await api(`/api/admin/leads/${encodeURIComponent(button.dataset.deleteLead)}`, { method: "DELETE" });
+      await loadData();
+    }
+  } catch (error) {
+    alert(error.message);
+  }
+});
 
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -209,3 +261,4 @@ api("/api/admin/me")
   .catch(() => {
     showLogin();
   });
+window.setInterval(refreshConversationsQuietly, 2000);
