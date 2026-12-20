@@ -107,8 +107,8 @@ app.post("/webhook", async (req, res) => {
       const inserted = await query("INSERT INTO webhook_messages(message_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING message_id", [item.message.id]);
       if (!inserted.rowCount) continue;
       try {
-        const result = await chat(business.slug, item.message.from, item.message.text.body);
-        await sendWhatsAppText(item.phoneNumberId, item.message.from, result.reply);
+        const result = await chat(business.slug, item.message.from, item.message.text.body, "whatsapp");
+        if (result.reply) await sendWhatsAppText(item.phoneNumberId, item.message.from, result.reply);
       } catch (processingError) {
         await query("DELETE FROM webhook_messages WHERE message_id=$1", [item.message.id]);
         throw processingError;
@@ -145,7 +145,7 @@ app.get("/api/chat/:slug/:sessionId/messages", async (req, res) => {
     const result = await query<{ messages: Array<{ role: string; content: string }>; human_handoff: boolean }>(
       `SELECT c.messages, c.human_handoff
        FROM conversations c JOIN businesses b ON b.id=c.business_id
-       WHERE b.slug=$1 AND c.customer_id=$2 AND b.active=TRUE LIMIT 1`,
+       WHERE b.slug=$1 AND c.customer_id=$2 AND c.channel='web' AND b.active=TRUE LIMIT 1`,
       [slug, sessionId]
     );
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
@@ -195,7 +195,7 @@ app.patch("/api/admin/businesses/:slug/active", requireAdmin, async (req, res) =
 });
 app.get("/api/admin/conversations", requireAdmin, async (_req, res) => {
   try {
-    const r = await query(`SELECT c.id,c.customer_id,c.messages,c.human_handoff,c.updated_at,b.name AS business_name,b.slug AS business_slug,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id ORDER BY c.updated_at DESC LIMIT 200`);
+    const r = await query(`SELECT c.id,c.customer_id,c.channel,c.messages,c.human_handoff,c.updated_at,b.name AS business_name,b.slug AS business_slug,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id ORDER BY c.updated_at DESC LIMIT 200`);
     res.json(r.rows);
   } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
 });
@@ -203,25 +203,31 @@ app.post("/api/admin/conversations/:id/reply", requireAdmin, async (req, res) =>
   const parsed = z.object({ message: z.string().trim().min(1).max(4000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "La respuesta no puede estar vacía." });
   try {
-    const found = await query<{ id: string; customer_id: string; messages: Array<{role:string;content:string}>; phone_number_id: string | null }>(
-      `SELECT c.id,c.customer_id,c.messages,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id WHERE c.id=$1`, [req.params.id]);
+    const found = await query<{ id: string; customer_id: string; channel: "web" | "whatsapp"; messages: Array<{role:string;content:string}>; phone_number_id: string | null }>(
+      `SELECT c.id,c.customer_id,c.channel,c.messages,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id WHERE c.id=$1`, [req.params.id]);
     const conversation = found.rows[0];
     if (!conversation) return res.status(404).json({ error: "Conversación no encontrada." });
-    if (conversation.phone_number_id) await sendWhatsAppText(conversation.phone_number_id, conversation.customer_id, parsed.data.message);
+    if (conversation.channel === "whatsapp") {
+      if (!conversation.phone_number_id) return res.status(400).json({ error: "La empresa no tiene un número de WhatsApp configurado." });
+      await sendWhatsAppText(conversation.phone_number_id, conversation.customer_id, parsed.data.message);
+    }
     const messages = [...(conversation.messages || []), { role: "human", content: parsed.data.message }].slice(-24);
     await query("UPDATE conversations SET messages=$2::jsonb,human_handoff=TRUE,updated_at=NOW() WHERE id=$1", [req.params.id, JSON.stringify(messages)]);
-    res.json({ ok: true, sentToWhatsApp: Boolean(conversation.phone_number_id), deliveredToWeb: !conversation.phone_number_id, messages });
+    res.json({ ok: true, sentToWhatsApp: conversation.channel === "whatsapp", deliveredToWeb: conversation.channel === "web", messages });
   } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo enviar la respuesta." }); }
 });
 app.post("/api/admin/conversations/:id/resume", requireAdmin, async (req, res) => {
   try {
-    const found = await query<{ id: string; messages: Array<{role:string;content:string}> }>(
-      "SELECT id,messages FROM conversations WHERE id=$1", [req.params.id]);
+    const found = await query<{ id: string; customer_id: string; channel: "web" | "whatsapp"; messages: Array<{role:string;content:string}>; phone_number_id: string | null }>(
+      "SELECT c.id,c.customer_id,c.channel,c.messages,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id WHERE c.id=$1", [req.params.id]);
     const conversation = found.rows[0];
     if (!conversation) return res.status(404).json({ error: "Conversación no encontrada." });
-    const messages = [...(conversation.messages || []), {
-      role: "assistant", content: "¡Ya estoy de vuelta! A partir de ahora vuelvo a atenderte automáticamente. Si necesitás hablar con una persona, podés pedírmelo cuando quieras."
-    }].slice(-24);
+    const resumeMessage = "¡Ya estoy de vuelta! A partir de ahora vuelvo a atenderte automáticamente. Si necesitás hablar con una persona, podés pedírmelo cuando quieras.";
+    if (conversation.channel === "whatsapp") {
+      if (!conversation.phone_number_id) return res.status(400).json({ error: "La empresa no tiene un número de WhatsApp configurado." });
+      await sendWhatsAppText(conversation.phone_number_id, conversation.customer_id, resumeMessage);
+    }
+    const messages = [...(conversation.messages || []), { role: "assistant", content: resumeMessage }].slice(-24);
     await query("UPDATE conversations SET messages=$2::jsonb,human_handoff=FALSE,updated_at=NOW() WHERE id=$1", [req.params.id, JSON.stringify(messages)]);
     res.json({ ok: true, messages });
   } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }

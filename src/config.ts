@@ -18,7 +18,7 @@ export const config = {
   verifyToken: process.env.WEBHOOK_VERIFY_TOKEN || "",
   metaToken: process.env.META_ACCESS_TOKEN || "",
   metaAppSecret: process.env.META_APP_SECRET || "",
-  graphVersion: process.env.META_GRAPH_VERSION || "v23.0"
+  graphVersion: process.env.META_GRAPH_VERSION || "v27.0"
 };
 
 export function assertProductionConfig() {

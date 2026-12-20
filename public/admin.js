@@ -54,7 +54,7 @@ function renderConversations(conversations) {
   $("conversation-list").innerHTML = conversations.length
     ? conversations.slice(0, 12).map(c => {
         const last = Array.isArray(c.messages) ? c.messages[c.messages.length - 1]?.content : "";
-        return `<div class="item"><strong>${escapeHtml(c.business_name)} · ${escapeHtml(c.customer_id)}</strong><small>${escapeHtml(last || "Sin mensajes")}</small><span class="badge">${c.human_handoff ? "Requiere atención humana" : "Automatizada"}</span><div class="item-actions"><button class="btn ghost" data-reply="${escapeHtml(c.id)}">Responder</button>${c.human_handoff ? `<button class="btn ghost" data-resume="${escapeHtml(c.id)}">Reactivar bot</button>` : ""}</div></div>`;
+        return `<div class="item"><strong>${escapeHtml(c.business_name)} · ${escapeHtml(c.customer_id)}</strong><span class="badge">${c.channel === "whatsapp" ? "WhatsApp" : "Web"}</span><small>${escapeHtml(last || "Sin mensajes")}</small><span class="badge">${c.human_handoff ? "Requiere atención humana" : "Automatizada"}</span><div class="item-actions"><button class="btn ghost" data-reply="${escapeHtml(c.id)}">Responder</button>${c.human_handoff ? `<button class="btn ghost" data-resume="${escapeHtml(c.id)}">Reactivar bot</button>` : ""}</div></div>`;
       }).join("")
     : `<p>No hay conversaciones todavía.</p>`;
 }
