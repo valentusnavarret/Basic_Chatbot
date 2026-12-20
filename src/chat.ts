@@ -1,37 +1,7 @@
 import { query } from "./db";
 import { getBusinessBySlug } from "./businesses";
-import { answer } from "./assistant";
+import { answer, classifyCommercialIntent } from "./assistant";
 import { ChatMessage } from "./types";
-
-function normalize(text: string) {
-  return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[¿?¡!.,;:]/g, " ").replace(/\s+/g, " ").trim();
-}
-
-/** Detecta intención de compra explícita, incluso cuando se expresa en varios mensajes. */
-function hasCommercialIntent(messages: ChatMessage[], currentText: string) {
-  const previousCustomerText = messages
-    .filter(message => message.role === "user")
-    .slice(-6)
-    .map(message => message.content)
-    .join(" ");
-  const current = normalize(currentText);
-  const context = normalize(previousCustomerText);
-
-  const explicitIntent = [
-    /\b(quiero|quisiera|deseo|me gustaria|estoy interesado en|estoy interesada en|me interesa|me interesaba|me interesaria)\b.{0,90}\b(comprar|contratar|adquirir|reservar|encargar|pedir|sumarme|tener|implementar|instalar)\b/,
-    /\b(comprar|contratar|adquirir|reservar|encargar)\b.{0,90}\b(chatbot|chat bot|bot|servicio|producto|plan|sistema|solucion|asistente|automatizacion)\b/,
-    /\b(como|donde)\s+(puedo|podria|hago)\b.{0,100}\b(comprar|contratar|adquirir|reservar|encargar|empezar|comenzar|tenerlo|conseguirlo)\b/,
-    /\b(quiero|necesito|quisiera)\b.{0,70}\b(un|una|el|la|este|esta)?\s*(presupuesto|cotizacion|propuesta comercial)\b/,
-    /\b(quiero que me contacten|pueden contactarme|contactenme|quiero avanzar|quiero contratarlo|quiero comprarlo)\b/
-  ].some(pattern => pattern.test(current));
-
-  const pricingIntent = /\b(precio|precios|cuanto cuesta|cuanto sale|cuanto val(e|en)|costo|costos|planes|tarifas)\b/.test(current);
-  const productContext = /\b(chatbot|chat bot|bot|servicio|producto|plan|sistema|asistente|automatizacion|negocio|empresa)\b/.test(`${context} ${current}`);
-  const priorPurchaseInterest = /\b(comprar|contratar|adquirir|me interesa|me interesaba|interesado|interesada|quiero un chatbot|quiero un bot)\b/.test(context);
-  const followUpToPurchase = /\b(como podria hacerlo|como puedo hacerlo|que tengo que hacer|como sigo|como avanzamos|quiero avanzar|me pasas los pasos|cuales son los pasos|como lo contrato|como lo compro)\b/.test(current);
-
-  return explicitIntent || (pricingIntent && productContext) || (priorPurchaseInterest && productContext && followUpToPurchase);
-}
 
 async function registerLead(businessId: string, customerId: string, need: string) {
   // Un solo registro activo por cliente y negocio; si el admin lo quitó, una nueva intención lo vuelve a crear.
@@ -41,6 +11,14 @@ async function registerLead(businessId: string, customerId: string, need: string
      WHERE NOT EXISTS (SELECT 1 FROM leads WHERE business_id=$1 AND customer_id=$2)`,
     [businessId, customerId, need]
   );
+}
+
+function normalize(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
 }
 
 function requestsHuman(text: string) {
@@ -65,10 +43,12 @@ export async function chat(slug: string, customerId: string, text: string) {
   const old = result.rows[0]?.messages || [];
   const handoff = result.rows[0]?.human_handoff || false;
 
-  // Se evalúa la intención antes de separar el flujo IA/asesor: también captura oportunidades
-  // mientras una persona está atendiendo y permite interpretar mensajes en contexto.
-  if (hasCommercialIntent(old, text)) {
-    await registerLead(business.id, customerId, text);
+  // La IA clasifica señales comerciales antes de separar el flujo IA/asesor.
+  // Así también se captan oportunidades durante la atención humana.
+  const commercial = await classifyCommercialIntent(old, text);
+  if (commercial.level === "interested" || commercial.level === "high_intent") {
+    const label = commercial.level === "high_intent" ? "Alta intención de compra" : "Interesado";
+    await registerLead(business.id, customerId, `[${label}] ${commercial.reason} | Mensaje: ${text}`);
   }
 
   if (handoff) {
