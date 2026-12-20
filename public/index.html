@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#050914">
+  <meta name="description" content="Basic Chatbot de CalcetinFixs: asistentes virtuales con inteligencia artificial para atender consultas y oportunidades de tu negocio.">
+  <title>Basic Chatbot | Inteligencia artificial para tu negocio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Basic Chatbot de CalcetinFixs">
+      <img src="/assets/calcetinfixs-mascot.webp" alt="Mascota de CalcetinFixs">
+      <span class="brand-divider"></span>
+      <span class="brand-product">Basic <span>Chatbot</span></span>
+    </a>
+    <nav class="header-actions">
+      <a class="nav-link" href="#funciones">Funcionalidades</a>
+      <a class="button button-small" href="#demo">Probar demo <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-glow hero-glow-one"></div>
+      <div class="hero-glow hero-glow-two"></div>
+      <div class="hero-content">
+        <div class="eyebrow"><span class="status-dot"></span> TECNOLOGÍA DE CALCETINFIXS</div>
+        <h1>Tu negocio conversa.<br><span>La IA se encarga.</span></h1>
+        <p class="hero-copy">Atendé consultas, compartí información de tus productos y servicios y acompañá a tus clientes con un asistente virtual configurado para tu negocio.</p>
+        <div class="hero-actions">
+          <a class="button" href="#demo">Probá el asistente <span aria-hidden="true">→</span></a>
+          <a class="secondary-link" href="#funciones">Conocé cómo funciona <span aria-hidden="true">↓</span></a>
+        </div>
+        <div class="hero-points">
+          <span><i>✓</i> Configurado para tu negocio</span>
+          <span><i>✓</i> Atención automatizada</span>
+          <span><i>✓</i> Derivación a una persona</span>
+        </div>
+      </div>
+      <div class="hero-visual" aria-label="Identidad de CalcetinFixs">
+        <div class="visual-ring"></div>
+        <img src="/assets/calcetinfixs-mascot.webp" alt="Mascota tecnológica de CalcetinFixs">
+        <div class="visual-caption"><span class="status-dot"></span> DESARROLLADO POR CALCETINFIXS</div>
+      </div>
+      <div class="hero-bottom-line"></div>
+    </section>
+
+    <section class="trust-strip" aria-label="Características">
+      <span>UNA SOLUCIÓN DIGITAL</span><b>PARA CADA NEGOCIO</b><span class="strip-mark">✦</span><span>FLEXIBLE</span><span class="strip-mark">✦</span><span>ESCALABLE</span>
+    </section>
+
+    <section class="features section" id="funciones">
+      <div class="section-heading">
+        <div class="eyebrow">MÁS QUE RESPUESTAS AUTOMÁTICAS</div>
+        <h2>Atención inteligente,<br><span>a tu manera.</span></h2>
+        <p>Basic Chatbot adapta su información y estilo a cada empresa para ayudar a responder de forma clara y consistente.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature-card">
+          <div class="feature-number">01</div><div class="feature-icon">✧</div>
+          <h3>Responde</h3><p>Contesta consultas frecuentes sobre horarios, ubicación, productos y servicios usando la información configurada del negocio.</p>
+        </article>
+        <article class="feature-card">
+          <div class="feature-number">02</div><div class="feature-icon">⌁</div>
+          <h3>Orienta</h3><p>Ayuda a entender qué necesita cada persona y facilita el siguiente paso de la conversación.</p>
+        </article>
+        <article class="feature-card">
+          <div class="feature-number">03</div><div class="feature-icon">↗</div>
+          <h3>Deriva</h3><p>Cuando hace falta atención humana, informa cómo contactar al negocio sin inventar gestiones realizadas.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="demo-section" id="demo">
+      <div class="demo-copy">
+        <div class="eyebrow">EXPERIMENTÁ BASIC CHATBOT</div>
+        <h2>Una conversación<br><span>lo cambia todo.</span></h2>
+        <p>Probá el asistente de demostración. Hacé una consulta como si fueras un cliente y conocé la experiencia conversacional.</p>
+        <div class="demo-note"><span class="status-dot"></span><span>Demostración conectada al servicio de atención de prueba.</span></div>
+      </div>
+      <div class="chatbox">
+        <div class="chat-header">
+          <div class="chat-avatar"><img src="/assets/calcetinfixs-mascot.webp" alt=""></div>
+          <div class="chat-title"><strong>Basic Chatbot · Demo</strong><small><span class="status-dot"></span> Asistente virtual</small></div>
+          <span class="chat-menu" aria-hidden="true">•••</span>
+        </div>
+        <div id="messages" class="messages" aria-live="polite" aria-label="Conversación">
+          <div class="message-row bot-row"><div class="bubble bot">¡Hola! Soy el asistente virtual de demostración de Basic Chatbot. ¿Qué te gustaría consultar?</div></div>
+        </div>
+        <form id="chatform" autocomplete="off">
+          <input id="message" name="message" type="text" placeholder="Escribí tu consulta..." maxlength="4000" required aria-label="Tu mensaje">
+          <button type="submit" aria-label="Enviar mensaje">Enviar <span aria-hidden="true">➤</span></button>
+        </form>
+        <div class="chat-disclaimer">La demo puede procesar y conservar mensajes para mantener el contexto de la conversación.</div>
+      </div>
+    </section>
+
+    <section class="closing section">
+      <div class="closing-mark">CF<span> / </span>AI</div>
+      <div><div class="eyebrow">CALCETINFIXS · DESARROLLO WEB A TU MEDIDA</div><h2>Tu negocio, mejor conectado.</h2><p>Basic Chatbot es una solución desarrollada por CalcetinFixs.</p></div>
+      <a class="button button-outline" href="#demo">Probar ahora ↑</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>© 2026 CalcetinFixs. Todos los derechos reservados.</span>
+    <span>Basic Chatbot · Atención inteligente para negocios</span>
+  </footer>
+  <script src="/app.js" defer></script>
+</body>
+</html>
