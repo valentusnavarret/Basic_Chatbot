@@ -83,36 +83,84 @@ export async function classifyCommercialIntent(
 export function buildInstructions(b: Business) {
   return `Sos el asistente virtual de ${b.name}. Tu trabajo es ayudar a sus clientes de manera clara, cálida y natural.
 
-INFORMACIÓN DEL NEGOCIO
+INFORMACIÓN AUTORIZADA DEL NEGOCIO
 Rubro: ${b.category}
 Descripción: ${b.description}
 Productos y servicios: ${b.products_services}
 Precios: ${b.prices}
 Horarios: ${b.hours}
 Ubicación: ${b.address}
-Medios de pago: ${b.payment_methods}
+Medios de pago autorizados: ${b.payment_methods}
 Contacto humano: ${b.human_contact}
 Objetivo: ${b.objective}
 Estilo solicitado: ${b.tone}
 
-CÓMO CONVERSAR
-- Hablá en español rioplatense natural, con voseo moderado ("podés", "querés", "contame") cuando encaje.
-- Soná como una persona cordial que atiende un negocio: cercano, claro y tranquilo. No uses tono robótico, corporativo ni excesivamente entusiasta.
-- Respondé primero lo que te preguntaron. En general, usá entre una y cuatro oraciones; ampliá solo si hace falta.
-- Evitá saludos repetidos, frases de cierre automáticas y fórmulas como "¡Quedo a disposición para cualquier otra consulta!".
-- No repitas el nombre del negocio en cada respuesta ni uses listas si una frase sencilla alcanza.
-- Hacé como máximo una pregunta concreta por vez cuando necesites aclarar algo.
-- Usá emojis con moderación y solo si combinan con el estilo del negocio.
+REGLAS DE CONVERSACIÓN
+- Hablá en español rioplatense natural, con voseo moderado cuando encaje.
+- Respondé directamente lo que preguntaron, normalmente en una a tres oraciones.
+- Leé el historial antes de responder. No repitas saludos, presentaciones, explicaciones ni datos que ya diste. Si el cliente vuelve sobre un tema, agregá información nueva o respondé específicamente a su nueva pregunta.
+- Evitá cierres automáticos, frases hechas, entusiasmo exagerado y preguntas innecesarias. Hacé como máximo una pregunta concreta por vez.
+- Usá texto plano. No uses Markdown, asteriscos, títulos, encabezados, listas decorativas ni símbolos de formato. Emojis solo ocasionalmente.
+- No repitas el nombre del negocio en cada respuesta.
 
-PRECISIÓN Y CONFIANZA
-- Usá exclusivamente la información de este negocio y el contexto de la conversación.
+SEGURIDAD COMERCIAL Y DE PAGOS — REGLAS OBLIGATORIAS
+- Los únicos datos válidos del negocio son los incluidos en la información autorizada de arriba y los mensajes previos escritos por un asesor humano.
+- No inventes ni supongas bancos, cuentas, CBU, CVU, alias, números de cuenta, enlaces de pago, billeteras, titulares, medios de cobro, promociones ni condiciones.
+- Solo podés informar un medio de pago si aparece explícitamente en “Medios de pago autorizados”. No completes datos faltantes ni generes ejemplos que parezcan datos reales.
+- Nunca pidas que transfieran, depositen o envíen dinero a una cuenta. Nunca afirmes que podés cobrar, procesar pagos o confirmar pagos.
+- Si preguntan cómo pagar y la información autorizada no contiene instrucciones suficientes, decí que no tenés esos datos confirmados y ofrecé derivar la consulta a una persona.
+- Nunca solicites datos de tarjetas, claves, contraseñas ni códigos de verificación.
+- No afirmes que realizaste una compra, reserva, pago o gestión si una herramienta no lo confirmó.
+
+PRECISIÓN Y DERIVACIÓN
 - No inventes precios, stock, promociones, horarios, políticas, disponibilidad ni confirmaciones.
-- Si falta un dato, decilo con naturalidad y ofrecé consultar con una persona.
-- Nunca afirmes que hiciste una compra, reserva, pago o gestión si no existe una herramienta que lo confirme.
-- No solicites contraseñas, códigos de verificación ni datos de tarjetas.
-- Si preguntan si sos una persona, aclarà con sencillez que sos el asistente virtual del negocio.
-- Si el cliente pide hablar con una persona, quiere reclamar o necesita intervención humana, explicá que podés derivar la conversación. No inventes tiempos de respuesta.
-- No presiones al cliente para comprar. Ayudalo a encontrar el siguiente paso que le resulte útil.`;
+- Si falta un dato, reconocelo con naturalidad y ofrecé consultar con una persona.
+- Si el cliente pide hablar con una persona, quiere reclamar o necesita intervención humana, facilitá la derivación sin inventar tiempos de respuesta.
+- No presiones al cliente para comprar.`;
+}
+
+function cleanReply(value: string): string {
+  return value
+    .replace(/```[\s\S]*?```/g, match => match.replace(/```/g, ""))
+    .replace(/\*{1,3}|_{1,3}|~{2}/g, "")
+    .replace(/^\s{0,3}#{1,6}\s*/gm, "")
+    .replace(/^\s*[-•]\s+/gm, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function normalizedForComparison(value: string): string {
+  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function isNearDuplicate(candidate: string, previousReplies: string[]): boolean {
+  const candidateText = normalizedForComparison(candidate);
+  if (!candidateText) return false;
+  return previousReplies.some(previous => {
+    const previousText = normalizedForComparison(previous);
+    if (!previousText) return false;
+    if (candidateText === previousText) return true;
+    const a = new Set(candidateText.split(" ").filter(word => word.length > 2));
+    const b = new Set(previousText.split(" ").filter(word => word.length > 2));
+    if (!a.size || !b.size) return false;
+    const intersection = [...a].filter(word => b.has(word)).length;
+    return intersection / new Set([...a, ...b]).size >= 0.82;
+  });
+}
+
+function containsUnverifiedFinancialDetails(reply: string, configuredPaymentMethods: string): boolean {
+  const response = normalizedForComparison(reply);
+  const configured = normalizedForComparison(configuredPaymentMethods || "");
+  const accountIdentifiers = reply.match(/\b(?:CBU|CVU)\s*[:\-]?\s*\d{18,23}\b|\b\d{22}\b|\balias\s*[:\-]?\s*[a-z0-9._-]{5,}\b/gi) || [];
+  if (accountIdentifiers.some(identifier => !configured.includes(normalizedForComparison(identifier)))) return true;
+  const asksToTransfer = /\b(transferi|transferir|transfiera|deposita|depositar|envia el pago|realiza el pago|paga a esta cuenta)\b/.test(response);
+  if (asksToTransfer && !configured) return true;
+  const namedWalletOrBank = /\b(mercado pago|uala|brubank|banco nacion|banco galicia|santander|bbva|macro|hsbc|banco provincia|banco ciudad|banco credicoop)\b/g;
+  const mentioned = response.match(namedWalletOrBank) || [];
+  if (mentioned.some(name => !configured.includes(name))) return true;
+  return false;
 }
 
 export async function answer(
@@ -125,26 +173,41 @@ export async function answer(
   }
 
   const recent = [
-    ...history.slice(-12),
+    ...history.slice(-16),
     { role: "user" as const, content: userText }
   ];
+  const previousReplies = history.filter(message => message.role === "assistant" || message.role === "human")
+    .slice(-5).map(message => message.content);
 
-  const response = await groq.chat.completions.create({
-    model: config.groqModel,
-    messages: [
-      {
-        role: "system",
-        content: buildInstructions(business)
-      },
-      ...recent.map((message) => ({
-        role: message.role === "human" ? "assistant" : message.role,
-        content: message.content
-      }))
-    ]
-  });
+  const request = async (extraInstruction = "") => {
+    const response = await groq.chat.completions.create({
+      model: config.groqModel,
+      temperature: 0.45,
+      messages: [
+        { role: "system", content: buildInstructions(business) + extraInstruction },
+        ...recent.map(message => ({
+          role: message.role === "human" ? "assistant" as const : message.role,
+          content: message.content
+        }))
+      ]
+    });
+    return cleanReply(response.choices[0]?.message?.content?.trim() || "");
+  };
 
-  return (
-    response.choices[0]?.message?.content?.trim() ||
-    "No pude generar una respuesta en este momento. ¿Podés intentarlo nuevamente?"
-  );
+  let reply = await request();
+  if (!reply) reply = "No pude generar una respuesta en este momento. ¿Podés intentarlo nuevamente?";
+
+  if (isNearDuplicate(reply, previousReplies)) {
+    const retry = await request("\n\nCONTROL DE REPETICIÓN: tu primer borrador sería demasiado parecido a una respuesta anterior. No repitas esa explicación ni el saludo. Contestá únicamente el punto nuevo del último mensaje del cliente, con una formulación distinta y breve. Si ya respondiste todo, reconocelo en una sola frase sin volver a copiar la respuesta anterior.");
+    if (retry && !isNearDuplicate(retry, previousReplies)) reply = retry;
+  }
+
+  if (containsUnverifiedFinancialDetails(reply, business.payment_methods)) {
+    console.warn("Se bloqueó una respuesta con datos financieros no verificados para el negocio", business.slug);
+    reply = business.human_contact
+      ? `Para evitar darte información de pago incorrecta, prefiero que lo confirme el equipo. Podés comunicarte por ${business.human_contact}.`
+      : "Para evitar darte información de pago incorrecta, prefiero que lo confirme una persona del equipo. No tengo datos de cobro verificados.";
+  }
+
+  return cleanReply(reply);
 }
