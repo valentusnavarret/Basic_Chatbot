@@ -37,8 +37,19 @@ function assistantOfferedHandoff(history: ChatMessage[]) {
 }
 
 function customerAcceptedHandoff(text: string) {
-  const message = normalize(text).replace(/[.!¡¿?]+/g, " ").trim();
-  return /^(si|si por favor|si me gustaria|si me interesa|claro|dale|de acuerdo|por supuesto|autorizo|te autorizo|esta bien|ok|okay|bueno si)(\s|$)/.test(message);
+  const message = normalize(text)
+    .replace(/[.!¡¿?]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // Una respuesta ambigua o de postergación nunca equivale a consentimiento.
+  // Ej.: "claro, yo te aviso", "después veo", "más adelante".
+  if (/\b(te aviso|yo te aviso|despues|mas adelante|luego|cuando pueda|lo pienso|lo voy a pensar|por ahora|todavia no)\b/.test(message)) {
+    return false;
+  }
+
+  // Aceptación afirmativa breve y explícita, no una frase que simplemente empieza con "claro".
+  return /^(si|si por favor|si me gustaria|si me interesa|si quiero|si dale|dale|de acuerdo|por supuesto|autorizo|te autorizo|esta bien|ok|okay|bueno si|me gustaria|quiero que me derives|derivame|pasame con un asesor|quiero hablar con un asesor)$/.test(message);
 }
 
 function customerDeclinedHandoff(text: string) {
