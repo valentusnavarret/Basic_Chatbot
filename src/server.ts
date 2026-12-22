@@ -247,6 +247,8 @@ app.delete("/api/admin/leads/:id", requireAdmin, async (req, res) => {
 });
 
 async function start() {
+  // El arranque del servidor nunca inicia conversaciones ni envía saludos a clientes.
+  // Los mensajes de WhatsApp salen por el webhook ante mensajes entrantes o por acciones manuales del panel.
   assertProductionConfig();
   await query("SELECT 1");
   app.listen(config.port, "0.0.0.0", () => console.log(`Basic Chatbot escuchando en puerto ${config.port}`));

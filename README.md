@@ -74,6 +74,27 @@ En conversaciones web, el panel guarda una respuesta manual en el historial, per
 
 El webhook verifica la firma y registra IDs de mensajes para evitar procesarlos más de una vez. Ejecutar primero la migración SQL 002. La respuesta a mensajes está sujeta a las ventanas y políticas vigentes de WhatsApp/Meta.
 
+
+## Comportamiento de mensajes salientes y reinicios
+- El inicio del servidor no envía mensajes a clientes. `start()` solo valida la configuración, comprueba la base de datos y abre el puerto HTTP.
+- En WhatsApp, el bot responde únicamente al recibir un mensaje entrante de texto válido por el webhook de Meta. Los eventos de estado y los reinicios no generan saludos.
+- Las únicas salidas que no responden a un mensaje nuevo del cliente son acciones manuales del administrador desde el panel (responder o usar “Reactivar bot”). La reactivación envía un aviso deliberado; ninguna de esas acciones ocurre por reinicio.
+- En el chat web de demostración se muestra un saludo visual cuando todavía no hay historial. Es un mensaje de interfaz, no un envío iniciado por el servidor ni un mensaje de WhatsApp.
+
+## Preparación para mensajes programados (funcionalidad futura)
+Actualmente no existe un programador de mensajes, ni se envían promociones periódicas. La atención permanece reactiva: responde a mensajes entrantes y a acciones manuales del administrador.
+
+La arquitectura debe mantener separada la futura mensajería saliente de la atención reactiva. Si se incorpora a pedido de una empresa, se implementará como un módulo independiente de campañas/avisos programados, con:
+- campañas y mensajes guardados por empresa, nunca compartidos entre negocios;
+- fecha, hora y zona horaria configurables, incluyendo recurrencias;
+- aprobación/activación explícita por un administrador y posibilidad de pausar/cancelar;
+- destinatarios con consentimiento y registro de bajas;
+- validación de que la promoción/contenido siga vigente antes del envío;
+- cola durable, control de reintentos e idempotencia para evitar duplicados tras reinicios;
+- respeto de las reglas del canal. En WhatsApp, los mensajes iniciados por la empresa fuera de la ventana de atención aplicable pueden requerir plantillas aprobadas por Meta y consentimiento del destinatario.
+
+No se debe implementar un `setInterval` en memoria como programador de producción: los reinicios podrían perder tareas o duplicar envíos. La futura función deberá apoyarse en registros persistentes en PostgreSQL y un worker/cola que pueda recuperarse después de reinicios.
+
 ## Límites conocidos antes de escalar
 Esta entrega es un MVP para primeras implementaciones controladas, no una plataforma SaaS multiusuario madura. El panel sigue teniendo un único administrador global; no existen usuarios/roles independientes por empresa, cobro integrado, cola durable de trabajos, notificaciones en tiempo real, monitoreo avanzado ni políticas legales completas. El límite de solicitudes del chat y de login es en memoria por instancia y no sustituye un rate limiter distribuido. Revisar privacidad, consentimiento, términos, retención, backups y obligaciones locales antes de incorporar datos de clientes.
 

@@ -8,6 +8,7 @@ function normalize(text: string): string {
 }
 
 async function registerLead(businessId: string, customerId: string, need: string) {
+  // Un solo registro activo por cliente y negocio; si el admin lo quitó, una nueva intención lo vuelve a crear.
   await query(
     `INSERT INTO leads (business_id,customer_id,need)
      SELECT $1,$2,$3
@@ -18,55 +19,31 @@ async function registerLead(businessId: string, customerId: string, need: string
 
 function requestsHuman(text: string) {
   const message = normalize(text);
+  // Solo expresiones inequívocas de solicitud directa; mencionar "asesor" en una pregunta
+  // informativa no debe transferir por sí solo la conversación.
   return [
-    /\bquiero hablar con (un |una )?(asesor|asesora|persona|alguien|humano|humana)\b/,
-    /\bnecesito hablar con (un |una )?(asesor|asesora|persona|alguien|humano|humana)\b/,
-    /\bme podes pasar con\b/, /\bpasame con\b/, /\bderivame\b/,
-    /\bcomunicarme con (un |una )?(asesor|asesora|persona|alguien)\b/,
-    /\bquiero un asesor\b/, /\bquiero una persona\b/,
-    /\bquiero que me atienda una persona\b/, /\bllamar a alguien\b/
+    /\b(quiero|quisiera|necesito|prefiero|deseo)\s+(hablar|comunicarme|contactarme|que me atienda)\s+(con\s+)?(un(a)?\s+)?(asesor|asesora|persona|alguien|humano|humana|representante|agente)\b/,
+    /\b(pasame|derivame|transferime|comunicate)\s+(con\s+)?(un(a)?\s+)?(asesor|asesora|persona|alguien|humano|humana|agente)\b/,
+    /\b(quiero|necesito)\s+atencion\s+humana\b/
   ].some(pattern => pattern.test(message));
 }
 
-function assistantPreviouslyAskedPermission(history: ChatMessage[]): boolean {
+function assistantOfferedHandoff(history: ChatMessage[]) {
   const lastAssistant = [...history].reverse().find(message => message.role === "assistant");
   if (!lastAssistant) return false;
   const message = normalize(lastAssistant.content);
-  const mentionsHuman = /\b(asesor|asesora|equipo|persona|atencion humana)\b/.test(message);
-  const asksPermission = /\b(queres|te gustaria|autorizas|das tu permiso|puedo registrar|puedo derivar|deseas|aceptas)\b/.test(message);
-  return mentionsHuman && asksPermission;
+  return /(asesor|asesora|especialista|equipo comercial|equipo humano|atencion humana|persona del equipo)/.test(message)
+    && /(queres|quieres|te gustaria|te gustaria que|autorizas|estas de acuerdo|puedo registrar|puedo derivar|registro tu consulta|derivar tu consulta|contacte|contactar)/.test(message);
 }
 
-function explicitlyAcceptsHandoff(text: string): boolean {
-  const message = normalize(text).replace(/[.!¡?¿,]/g, " ").replace(/\s+/g, " ").trim();
-  if (/\b(no|ahora no|prefiero que no|no gracias|no quiero|no autorizo)\b/.test(message)) return false;
-  return /^(si|si por favor|si gracias|dale|de acuerdo|por supuesto|claro|ok|okay|bueno|acepto|autorizo|me parece bien|perfecto|hagamoslo)(\s|$)/.test(message);
+function customerAcceptedHandoff(text: string) {
+  const message = normalize(text).replace(/[.!¡¿?]+/g, " ").trim();
+  return /^(si|si por favor|si me gustaria|si me interesa|claro|dale|de acuerdo|por supuesto|autorizo|te autorizo|esta bien|ok|okay|bueno si)(\s|$)/.test(message);
 }
 
-function leadSummary(history: ChatMessage[], currentText: string): string {
-  const details = [...history, { role: "user" as const, content: currentText }]
-    .filter(message => message.role === "user")
-    .slice(-10)
-    .map(message => message.content.trim())
-    .filter(Boolean);
-  return `[Cliente autorizó derivación] ${details.join(" | ")}`.slice(0, 4000);
-}
-
-async function saveHandoff(businessId: string, customerId: string, channel: "web" | "whatsapp", old: ChatMessage[], text: string, businessContact: string) {
-  const updated = [...old, { role: "user" as const, content: text }, { role: "assistant" as const, content: "El cliente autorizó la derivación a atención humana." }].slice(-24);
-  await query(
-    `INSERT INTO conversations (business_id, customer_id, channel, messages, human_handoff)
-     VALUES ($1,$2,$3,$4::jsonb,TRUE)
-     ON CONFLICT (business_id,channel,customer_id)
-     DO UPDATE SET messages=EXCLUDED.messages,human_handoff=TRUE,updated_at=NOW()`,
-    [businessId, customerId, channel, JSON.stringify(updated)]
-  );
-  return {
-    reply: channel === "whatsapp"
-      ? "Gracias. Registré tu autorización y tu consulta quedó derivada a atención humana."
-      : `Gracias. Registré tu autorización y tu consulta quedó derivada a atención humana. El equipo también está disponible mediante: ${businessContact || "el canal oficial del negocio"}.`,
-    handoff: true
-  };
+function customerDeclinedHandoff(text: string) {
+  const message = normalize(text).trim();
+  return /^(no|no gracias|por ahora no|prefiero que no|no por el momento)(\b|$)/.test(message);
 }
 
 export async function chat(slug: string, customerId: string, text: string, channel: "web" | "whatsapp" = "web") {
@@ -80,6 +57,42 @@ export async function chat(slug: string, customerId: string, text: string, chann
   const old = result.rows[0]?.messages || [];
   const handoff = result.rows[0]?.human_handoff || false;
 
+  // La aceptación solo activa la derivación si el asistente había ofrecido explícitamente
+  // registrar/derivar la consulta en el turno inmediatamente anterior.
+  if (!handoff && assistantOfferedHandoff(old) && customerAcceptedHandoff(text)) {
+    await registerLead(business.id, customerId, `El cliente aceptó la derivación a atención humana. Mensaje: ${text}`);
+    const confirmation = "Gracias. Tu consulta quedó registrada y derivada correctamente al equipo de atención humana.";
+    const updated = [...old, { role: "user" as const, content: text }, { role: "assistant" as const, content: confirmation }].slice(-24);
+    await query(
+      `INSERT INTO conversations (business_id, customer_id, channel, messages, human_handoff)
+       VALUES ($1,$2,$3,$4::jsonb,TRUE)
+       ON CONFLICT (business_id,channel,customer_id) DO UPDATE SET messages=EXCLUDED.messages,human_handoff=TRUE,updated_at=NOW()`,
+      [business.id, customerId, channel, JSON.stringify(updated)]
+    );
+    return { reply: confirmation, handoff: true };
+  }
+
+  // Una negativa no activa la derivación; la IA puede continuar sin insistir.
+  if (!handoff && assistantOfferedHandoff(old) && customerDeclinedHandoff(text)) {
+    const reply = "No hay problema. Podemos seguir conversando por acá; si más adelante querés hablar con el equipo, solo avisame.";
+    const updated = [...old, { role: "user" as const, content: text }, { role: "assistant" as const, content: reply }].slice(-24);
+    await query(
+      `INSERT INTO conversations (business_id,customer_id,channel,messages)
+       VALUES ($1,$2,$3,$4::jsonb)
+       ON CONFLICT (business_id,channel,customer_id) DO UPDATE SET messages=EXCLUDED.messages,updated_at=NOW()`,
+      [business.id, customerId, channel, JSON.stringify(updated)]
+    );
+    return { reply, handoff: false };
+  }
+
+  // La IA clasifica señales comerciales antes de separar el flujo IA/asesor.
+  // Así también se captan oportunidades durante la atención humana.
+  const commercial = await classifyCommercialIntent(old, text);
+  if (commercial.level === "interested" || commercial.level === "high_intent") {
+    const label = commercial.level === "high_intent" ? "Alta intención de compra" : "Interesado";
+    await registerLead(business.id, customerId, `[${label}] ${commercial.reason} | Mensaje: ${text}`);
+  }
+
   if (handoff) {
     const updated = [...old, { role: "user" as const, content: text }].slice(-24);
     await query(
@@ -90,20 +103,20 @@ export async function chat(slug: string, customerId: string, text: string, chann
     return { reply: channel === "whatsapp" ? "" : "Tu mensaje fue enviado al equipo. Te responderán por este chat en cuanto estén disponibles.", handoff: true };
   }
 
-  // Una solicitud directa de hablar con una persona constituye autorización explícita.
   if (requestsHuman(text)) {
-    await registerLead(business.id, customerId, leadSummary(old, text));
-    return saveHandoff(business.id, customerId, channel, old, text, business.human_contact);
+    await registerLead(business.id, customerId, `El cliente solicitó atención humana. Mensaje: ${text}`);
+    const confirmation = "Claro. Tu solicitud quedó derivada a atención humana.";
+    const updated = [...old, { role: "user" as const, content: text }, { role: "assistant" as const, content: confirmation }].slice(-24);
+    await query(
+      `INSERT INTO conversations (business_id, customer_id, channel, messages, human_handoff)
+       VALUES ($1,$2,$3,$4::jsonb,TRUE)
+       ON CONFLICT (business_id,channel,customer_id) DO UPDATE SET messages=EXCLUDED.messages,human_handoff=TRUE,updated_at=NOW()`,
+      [business.id, customerId, channel, JSON.stringify(updated)]
+    );
+    return { reply: confirmation, handoff: true };
   }
 
-  // Un “sí” solo autoriza la derivación si el turno anterior del bot pidió permiso explícitamente.
-  if (assistantPreviouslyAskedPermission(old) && explicitlyAcceptsHandoff(text)) {
-    await registerLead(business.id, customerId, leadSummary(old, text));
-    return saveHandoff(business.id, customerId, channel, old, text, business.human_contact);
-  }
-
-  const commercial = await classifyCommercialIntent(old, text);
-  const reply = await answer(business, old, text, commercial.level);
+  const reply = await answer(business, old, text);
   const updated = [...old, { role: "user" as const, content: text }, { role: "assistant" as const, content: reply }].slice(-24);
   await query(
     `INSERT INTO conversations (business_id,customer_id,channel,messages)
