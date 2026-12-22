@@ -2,30 +2,67 @@
 <html lang="es">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#050914"><title>Administración | Basic Chatbot</title>
+  <meta name="theme-color" content="#071426"><title>Administración | Basic Chatbot</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/admin.css">
 </head>
 <body>
-  <main class="shell">
-    <header class="top"><a href="/" class="brand"><img src="/assets/calcetinfixs-mascot.webp" alt=""><span>Basic <b>Chatbot</b><small>ADMINISTRACIÓN · CALCETINFIXS</small></span></a><button id="logout" class="btn ghost hidden">Cerrar sesión</button></header>
-    <section id="login" class="login card"><div class="eyebrow">ACCESO RESTRINGIDO</div><h1>Panel de administración</h1><p>Ingresá con las credenciales administrativas de CalcetinFixs.</p>
+  <section id="login" class="login-wrap">
+    <div class="login-card">
+      <a href="/" class="brand"><img src="/assets/calcetinfixs-mascot.webp" alt=""><span>Basic <b>Chatbot</b><small>ADMINISTRACIÓN · CALCETINFIXS</small></span></a>
+      <div class="eyebrow">ACCESO RESTRINGIDO</div><h1>Bienvenido de nuevo</h1><p>Ingresá para administrar tus conversaciones y clientes.</p>
       <form id="login-form"><label>Usuario<input name="username" autocomplete="username" required maxlength="100"></label><label>Contraseña<input name="password" type="password" autocomplete="current-password" required maxlength="200"></label><button class="btn primary" type="submit">Ingresar al panel</button><div id="login-error" class="error" role="alert"></div></form>
-    </section>
-    <section id="dashboard" class="hidden">
-      <div class="welcome"><div><div class="eyebrow">CENTRO DE CONTROL</div><h1>Resumen general</h1><p>Administración de Basic Chatbot.</p></div><button id="refresh" class="btn ghost">Actualizar datos ↻</button></div>
-      <div class="stats"><article class="card"><span>Empresas</span><strong id="business-count">—</strong></article><article class="card"><span>Conversaciones</span><strong id="conversation-count">—</strong></article><article class="card"><span>Atención humana</span><strong id="handoff-count">—</strong></article><article class="card"><span>Potenciales clientes</span><strong id="lead-count">—</strong></article></div>
-      <section class="card section"><div class="section-head"><div><div class="eyebrow">CLIENTES</div><h2>Empresas registradas</h2></div></div>
-        <form id="business-form" class="business-form">
-          <label>Identificador (slug)<input name="slug" placeholder="mi-negocio" pattern="[a-z0-9-]{3,50}" required></label><label>Nombre del negocio<input name="name" required></label><label>Categoría<input name="category" value="Comercio"></label>
-          <label class="wide">Descripción<textarea name="description" rows="2"></textarea></label><label class="wide">Productos y servicios<textarea name="products_services" rows="2"></textarea></label><label>Precios<textarea name="prices" rows="2"></textarea></label><label>Horarios<textarea name="hours" rows="2"></textarea></label><label>Dirección<input name="address"></label><label>Medios de pago<input name="payment_methods"></label><label>Contacto humano<input name="human_contact"></label><label>WhatsApp Phone Number ID<input name="phone_number_id"></label>
-          <label class="wide">Objetivo<input name="objective" value="Atender consultas y captar potenciales clientes"></label><label class="wide">Tono<input name="tone" value="Amable y profesional"></label><div class="wide"><button class="btn primary" type="submit">Guardar empresa</button><span id="business-feedback" class="feedback"></span></div>
-        </form><div id="business-list" class="table-wrap"></div>
-      </section>
-      <section class="grid-two"><article class="card section"><div class="eyebrow">ACTIVIDAD</div><h2>Conversaciones recientes</h2><div id="conversation-list" class="list"></div></article><article class="card section"><div class="eyebrow">OPORTUNIDADES</div><h2>Potenciales clientes</h2><p class="muted">Se registra un contacto cuando expresa intención concreta de comprar, contratar, reservar, pedir o solicitar presupuesto/cotización. Pedir hablar con un asesor, por sí solo, no lo convierte en potencial cliente.</p><div id="lead-list" class="list"></div></article></section>
-      <p id="global-error" class="error"></p>
-    </section>
-    <footer>© 2026 CalcetinFixs · Basic Chatbot</footer>
-  </main><script src="/admin.js" defer></script>
+      <a class="back-link" href="/">← Volver a la página principal</a>
+    </div>
+  </section>
+
+  <div id="dashboard" class="app-layout hidden">
+    <aside class="sidebar" id="sidebar">
+      <a href="/" class="brand"><img src="/assets/calcetinfixs-mascot.webp" alt=""><span>Basic <b>Chatbot</b><small>CENTRO DE CONTROL</small></span></a>
+      <div class="nav-label">GESTIÓN</div>
+      <nav class="main-nav" aria-label="Navegación principal">
+        <button class="nav-item active" data-view="overview"><span class="nav-icon">▦</span>Resumen</button>
+        <button class="nav-item" data-view="conversations"><span class="nav-icon">◫</span>Conversaciones <span id="nav-conversation-count" class="nav-count">0</span></button>
+        <button class="nav-item" data-view="leads"><span class="nav-icon">♙</span>Potenciales clientes <span id="nav-lead-count" class="nav-count">0</span></button>
+        <button class="nav-item" data-view="businesses"><span class="nav-icon">▣</span>Empresas</button>
+        <button class="nav-item" data-view="knowledge"><span class="nav-icon">✧</span>Información del bot</button>
+      </nav>
+      <div class="sidebar-bottom"><div class="admin-chip"><span class="avatar">A</span><span><strong>Administrador</strong><small>CalcetinFixs</small></span></div><button id="logout" class="logout-btn">↪ Cerrar sesión</button></div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar"><button id="mobile-menu" class="mobile-menu" aria-label="Abrir menú">☰</button><div><span class="topbar-kicker">BASIC CHATBOT / ADMINISTRACIÓN</span><strong id="page-title">Resumen general</strong></div><div class="top-actions"><span class="status-dot">Sistema activo</span><button id="refresh" class="btn ghost">↻ <span>Actualizar</span></button></div></header>
+      <div class="content-area">
+        <div id="global-error" class="error" role="alert"></div>
+
+        <section class="view active" id="view-overview">
+          <div class="page-intro"><div><div class="eyebrow">VISTA GENERAL</div><h1>Hola, bienvenido 👋</h1><p>Este es el estado actual de tu centro de atención.</p></div></div>
+          <div class="stats-grid">
+            <article class="stat-card"><div class="stat-top"><span>Empresas registradas</span><span class="stat-icon">▣</span></div><strong id="business-count">—</strong><small>Negocios en el sistema</small></article>
+            <article class="stat-card"><div class="stat-top"><span>Conversaciones</span><span class="stat-icon">◫</span></div><strong id="conversation-count">—</strong><small>Conversaciones recientes</small></article>
+            <article class="stat-card"><div class="stat-top"><span>Atención humana</span><span class="stat-icon amber">♧</span></div><strong id="handoff-count">—</strong><small>Requieren seguimiento</small></article>
+            <article class="stat-card"><div class="stat-top"><span>Potenciales clientes</span><span class="stat-icon green">♙</span></div><strong id="lead-count">—</strong><small>Oportunidades registradas</small></article>
+          </div>
+          <div class="overview-grid"><section class="panel-card"><div class="panel-heading"><div><div class="eyebrow">ACTIVIDAD RECIENTE</div><h2>Últimas conversaciones</h2></div><button class="text-button" data-view="conversations">Ver todas →</button></div><div id="overview-conversations" class="conversation-list compact-list"></div></section>
+          <section class="panel-card"><div class="panel-heading"><div><div class="eyebrow">OPORTUNIDADES</div><h2>Potenciales clientes</h2></div><button class="text-button" data-view="leads">Ver todos →</button></div><div id="overview-leads" class="lead-list"></div></section></div>
+        </section>
+
+        <section class="view" id="view-conversations">
+          <div class="page-intro"><div><div class="eyebrow">ATENCIÓN AL CLIENTE</div><h1>Conversaciones</h1><p>Consultá los mensajes y respondé desde un mismo lugar.</p></div></div>
+          <div class="chat-workspace"><aside class="chat-inbox"><div class="inbox-head"><strong>Bandeja de entrada</strong><span id="inbox-count" class="subtle-count">0</span></div><input id="conversation-search" class="search-input" placeholder="Buscar por cliente o empresa…" aria-label="Buscar conversaciones"><div class="filter-row"><button class="filter-btn active" data-filter="all">Todas</button><button class="filter-btn" data-filter="human">Atención humana</button></div><div id="conversation-list" class="conversation-list"></div></aside>
+            <section class="chat-detail" id="chat-detail"><div class="empty-chat"><div class="empty-chat-icon">◫</div><h2>Seleccioná una conversación</h2><p>El historial y las opciones de respuesta aparecerán acá.</p></div></section>
+          </div>
+        </section>
+
+        <section class="view" id="view-leads"><div class="page-intro"><div><div class="eyebrow">SEGUIMIENTO COMERCIAL</div><h1>Potenciales clientes</h1><p>Personas que expresaron una intención concreta de contratar o comprar.</p></div></div><section class="panel-card"><div class="panel-heading"><div><h2>Lista de oportunidades</h2><p class="muted">Quitar un contacto de esta lista no elimina su conversación ni su historial.</p></div></div><div id="lead-list" class="lead-list full-list"></div></section></section>
+
+        <section class="view" id="view-businesses"><div class="page-intro"><div><div class="eyebrow">CONFIGURACIÓN DE CLIENTES</div><h1>Empresas</h1><p>Administrá los datos y la configuración de los negocios registrados.</p></div></div><section class="panel-card"><div class="panel-heading"><div><h2>Registrar o editar empresa</h2><p class="muted">Los datos guardados se utilizan para configurar la atención de cada negocio.</p></div></div>
+          <form id="business-form" class="business-form"><label>Identificador (slug)<input name="slug" placeholder="mi-negocio" pattern="[a-z0-9-]{3,50}" required></label><label>Nombre del negocio<input name="name" required></label><label>Categoría<input name="category" value="Comercio"></label><label>Dirección<input name="address"></label><label class="wide">Descripción<textarea name="description" rows="2"></textarea></label><label class="wide">Productos y servicios<textarea name="products_services" rows="3"></textarea></label><label>Precios<textarea name="prices" rows="2"></textarea></label><label>Horarios<textarea name="hours" rows="2"></textarea></label><label>Medios de pago<input name="payment_methods"></label><label>Contacto humano<input name="human_contact"></label><label>WhatsApp Phone Number ID<input name="phone_number_id"></label><label>Objetivo<input name="objective" value="Atender consultas y captar potenciales clientes"></label><label class="wide">Tono<input name="tone" value="Amable y profesional"></label><div class="wide form-footer"><button class="btn primary" type="submit">Guardar empresa</button><button id="reset-business-form" class="btn ghost" type="button">Limpiar formulario</button><span id="business-feedback" class="feedback"></span></div></form></section><section class="panel-card table-card"><div class="panel-heading"><h2>Empresas registradas</h2></div><div id="business-list" class="table-wrap"></div></section></section>
+
+        <section class="view" id="view-knowledge"><div class="page-intro"><div><div class="eyebrow">BASE DE CONOCIMIENTO</div><h1>Información del bot</h1><p>Un espacio para mantener ordenada la información que utiliza el asistente.</p></div></div><section class="panel-card knowledge-intro"><div class="knowledge-symbol">✧</div><div><h2>Centro de información del bot</h2><p>La información comercial disponible hoy se administra desde los datos de cada empresa. En esta etapa podés editar servicios, precios, horarios, medios de pago, contacto, objetivo y tono desde la sección <strong>Empresas</strong>.</p><button class="btn primary" data-view="businesses">Administrar información de empresa →</button></div></section><div class="knowledge-grid"><article class="knowledge-card"><span>01</span><h3>Información comercial</h3><p>Servicios, productos, precios y condiciones confirmadas.</p><em>Se administra desde Empresas</em></article><article class="knowledge-card"><span>02</span><h3>Atención y contacto</h3><p>Horarios, medios de pago y canales de atención autorizados.</p><em>Se administra desde Empresas</em></article><article class="knowledge-card"><span>03</span><h3>Instrucciones del bot</h3><p>Reglas de conversación, límites y criterios de derivación.</p><em>Editor dedicado: etapa siguiente</em></article></div></section>
+      </div>
+    </main>
+  </div>
+  <script src="/admin.js" defer></script>
 </body></html>
