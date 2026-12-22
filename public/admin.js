@@ -1,138 +1,303 @@
 const $ = (id) => document.getElementById(id);
 const loginSection = $("login");
 const dashboard = $("dashboard");
-let businessCache = [], conversationCache = [], leadCache = [];
-let selectedConversationId = null, activeFilter = "all", activeView = "overview";
+let businessCache = [];
 
 async function api(path, options = {}) {
-  const response = await fetch(path, { credentials: "same-origin", ...options,
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) } });
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    }
+  });
+
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error?.formErrors?.join(", ") || data.error || `Error HTTP ${response.status}`);
+
+  if (!response.ok) {
+    throw new Error(
+      data.error?.formErrors?.join(", ") ||
+      data.error ||
+      `Error HTTP ${response.status}`
+    );
+  }
+
   return data;
 }
-function escapeHtml(value) { return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
-function shortTime(value) { if (!value) return ""; const d = new Date(value); return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("es-AR", {hour:"2-digit",minute:"2-digit"}); }
-function lastMessage(c) { return Array.isArray(c.messages) ? c.messages[c.messages.length - 1]?.content || "Sin mensajes" : "Sin mensajes"; }
-function initials(value) { return String(value || "C").trim().slice(0,1).toUpperCase(); }
-function showDashboard() { loginSection.classList.add("hidden"); dashboard.classList.remove("hidden"); }
-function showLogin() { dashboard.classList.add("hidden"); loginSection.classList.remove("hidden"); }
-function setView(view) {
-  activeView = view;
-  document.querySelectorAll(".view").forEach(el => el.classList.toggle("active", el.id === `view-${view}`));
-  document.querySelectorAll(".nav-item").forEach(el => el.classList.toggle("active", el.dataset.view === view));
-  const titles = {overview:"Resumen general",conversations:"Conversaciones",leads:"Potenciales clientes",businesses:"Empresas",knowledge:"Información del bot"};
-  $("page-title").textContent = titles[view] || "Administración";
-  $("sidebar").classList.remove("open");
-  if (view === "conversations") renderConversationList();
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[c]));
 }
-function conversationRow(c, selected = false) {
-  const channel = c.channel === "whatsapp" ? "WhatsApp" : "Web";
-  return `<button class="conversation-row ${selected ? "selected" : ""}" data-open-conversation="${escapeHtml(c.id)}"><span class="customer-avatar">${escapeHtml(initials(c.customer_id))}</span><span class="row-main"><strong>${escapeHtml(c.customer_id)} · ${escapeHtml(c.business_name)}</strong><small>${escapeHtml(lastMessage(c))}</small></span><span class="row-meta"><span>${shortTime(c.updated_at)}</span><span class="${c.human_handoff ? "state-tag human" : "channel-tag"}">${c.human_handoff ? "Atención humana" : channel}</span></span></button>`;
+
+function showDashboard() {
+  loginSection.classList.add("hidden");
+  dashboard.classList.remove("hidden");
+  $("logout").classList.remove("hidden");
 }
-function filteredConversations() {
-  const query = ($("conversation-search")?.value || "").trim().toLowerCase();
-  return conversationCache.filter(c => (activeFilter !== "human" || c.human_handoff) &&
-    (!query || `${c.customer_id} ${c.business_name} ${lastMessage(c)}`.toLowerCase().includes(query)));
+
+function showLogin() {
+  dashboard.classList.add("hidden");
+  loginSection.classList.remove("hidden");
+  $("logout").classList.add("hidden");
 }
-function renderConversationList() {
-  const list = filteredConversations();
-  $("conversation-list").innerHTML = list.length ? list.map(c => conversationRow(c, c.id === selectedConversationId)).join("") : `<div class="empty-note">No hay conversaciones para mostrar.</div>`;
-  $("inbox-count").textContent = list.length;
+
+function renderConversations(conversations) {
+  $("conversation-count").textContent = conversations.length;
+  $("handoff-count").textContent = conversations.filter(x => x.human_handoff).length;
+  $("conversation-list").innerHTML = conversations.length
+    ? conversations.slice(0, 12).map(c => {
+        const last = Array.isArray(c.messages) ? c.messages[c.messages.length - 1]?.content : "";
+        return `<div class="item"><strong>${escapeHtml(c.business_name)} · ${escapeHtml(c.customer_id)}</strong><span class="badge">${c.channel === "whatsapp" ? "WhatsApp" : "Web"}</span><small>${escapeHtml(last || "Sin mensajes")}</small><span class="badge">${c.human_handoff ? "Requiere atención humana" : "Automatizada"}</span><div class="item-actions"><button class="btn ghost" data-reply="${escapeHtml(c.id)}">Responder</button>${c.human_handoff ? `<button class="btn ghost" data-resume="${escapeHtml(c.id)}">Reactivar bot</button>` : ""}</div></div>`;
+      }).join("")
+    : `<p>No hay conversaciones todavía.</p>`;
 }
-function renderMessages(c) {
-  const messages = Array.isArray(c.messages) ? c.messages : [];
-  const stream = $("message-stream");
-  if (!stream) return;
-  const previousCount = Number(stream.dataset.count || -1);
-  if (previousCount === messages.length && stream.dataset.last === String(messages[messages.length - 1]?.content || "")) return;
-  stream.innerHTML = messages.map(m => {
-    const role = m.role === "human" ? "human" : (m.role === "user" || m.role === "customer" ? "customer" : "assistant");
-    const label = role === "human" ? "Asesor" : role === "customer" ? "Cliente" : "Chatbot";
-    return `<div class="message ${role}">${escapeHtml(m.content)}<small>${label}</small></div>`;
-  }).join("") || `<div class="empty-note">Todavía no hay mensajes.</div>`;
-  stream.dataset.count = String(messages.length); stream.dataset.last = String(messages[messages.length - 1]?.content || "");
-  stream.scrollTop = stream.scrollHeight;
-}
-function renderSelectedConversation() {
-  const c = conversationCache.find(item => item.id === selectedConversationId);
-  if (!c) { $("chat-detail").innerHTML = `<div class="empty-chat"><div class="empty-chat-icon">◫</div><h2>Seleccioná una conversación</h2><p>El historial y las opciones de respuesta aparecerán acá.</p></div>`; return; }
-  const activeReply = $("reply-form");
-  if (activeReply && activeReply.contains(document.activeElement)) { renderMessages(c); return; }
-  $("chat-detail").innerHTML = `<header class="chat-header"><div><strong>${escapeHtml(c.customer_id)}</strong><small>${escapeHtml(c.business_name)} · ${c.channel === "whatsapp" ? "WhatsApp" : "Chat web"}</small></div><div class="chat-header-actions"><span class="${c.human_handoff ? "state-tag human" : "channel-tag"}">${c.human_handoff ? "Atención humana activa" : "Atención automatizada"}</span>${c.human_handoff ? `<button class="btn ghost" data-resume="${escapeHtml(c.id)}">Reactivar bot</button>` : ""}</div></header><div id="message-stream" class="message-stream"></div><form id="reply-form" class="reply-box"><textarea name="message" maxlength="4000" placeholder="${c.human_handoff ? "Escribí una respuesta para el cliente…" : "Escribí para tomar la atención de esta conversación…"}" required></textarea><div class="reply-footer"><small>${c.human_handoff ? "Atención humana activa" : "Al enviar, la conversación pasará a atención humana"} · ${c.channel === "whatsapp" ? "WhatsApp" : "chat web"}.</small><button class="btn primary" type="submit">${c.human_handoff ? "Enviar respuesta ↗" : "Tomar y responder ↗"}</button></div></form>`;
-  renderMessages(c);
-  const replyForm = $("reply-form");
-  if (replyForm) replyForm.addEventListener("submit", async event => {
-    event.preventDefault(); const textarea = replyForm.elements.message; const message = textarea.value.trim(); if (!message) return;
-    const submit = replyForm.querySelector("button[type=submit]"); submit.disabled = true; submit.textContent = "Enviando…";
-    try { await api(`/api/admin/conversations/${encodeURIComponent(c.id)}/reply`, {method:"POST",body:JSON.stringify({message})}); textarea.value = ""; await loadData(true); }
-    catch (error) { alert(error.message); }
-    finally { if (submit.isConnected) { submit.disabled = false; submit.textContent = "Enviar respuesta ↗"; } }
-  });
-}
-function renderConversations() {
-  $("conversation-count").textContent = conversationCache.length;
-  $("handoff-count").textContent = conversationCache.filter(c => c.human_handoff).length;
-  $("nav-conversation-count").textContent = conversationCache.length;
-  $("overview-conversations").innerHTML = conversationCache.length ? conversationCache.slice(0,6).map(c => conversationRow(c)).join("") : `<div class="empty-note">Todavía no hay conversaciones.</div>`;
-  renderConversationList(); renderSelectedConversation();
-}
-function renderLeads() {
-  $("lead-count").textContent = leadCache.length; $("nav-lead-count").textContent = leadCache.length;
-  const html = leadCache.length ? leadCache.map(l => `<article class="lead-card"><span class="customer-avatar">${escapeHtml(initials(l.customer_name || l.customer_id))}</span><div class="lead-card-main"><strong>${escapeHtml(l.customer_name || l.customer_id)}</strong><p>${escapeHtml(l.business_name)} · ${escapeHtml(l.need || "Sin detalle")}</p><small>${l.created_at ? new Date(l.created_at).toLocaleString("es-AR") : ""}</small></div><button class="btn ghost" data-delete-lead="${escapeHtml(l.id)}">Quitar</button></article>`).join("") : `<div class="empty-note">No hay potenciales clientes registrados.</div>`;
-  $("lead-list").innerHTML = html; $("overview-leads").innerHTML = leadCache.length ? leadCache.slice(0,5).map(l => `<article class="lead-card"><span class="customer-avatar">${escapeHtml(initials(l.customer_name || l.customer_id))}</span><div class="lead-card-main"><strong>${escapeHtml(l.customer_name || l.customer_id)}</strong><p>${escapeHtml(l.need || "Consulta comercial")}</p></div></article>`).join("") : `<div class="empty-note">No hay oportunidades registradas.</div>`;
-}
-function renderBusinesses() {
-  $("business-count").textContent = businessCache.length;
-  $("business-list").innerHTML = businessCache.length ? `<table><thead><tr><th>Empresa</th><th>Identificador</th><th>Estado</th><th>WhatsApp ID</th><th>Acciones</th></tr></thead><tbody>${businessCache.map(b => `<tr><td>${escapeHtml(b.name)}</td><td>${escapeHtml(b.slug)}</td><td><span class="${b.active ? "state-tag" : "state-tag human"}">${b.active ? "Activa" : "Inactiva"}</span></td><td>${escapeHtml(b.phone_number_id || "—")}</td><td><button class="btn ghost" data-edit-business="${escapeHtml(b.slug)}">Editar</button> <button class="btn ghost" data-toggle-business="${escapeHtml(b.slug)}" data-active="${b.active}">${b.active ? "Desactivar" : "Activar"}</button></td></tr>`).join("")}</tbody></table>` : `<div class="empty-note">Todavía no hay empresas registradas.</div>`;
-}
-async function loadData(quiet = false) {
-  if (!quiet) $("global-error").textContent = "";
+
+async function refreshConversationsQuietly() {
+  if (dashboard.classList.contains("hidden") || document.hidden) return;
   try {
-    const [businesses, conversations, leads] = await Promise.all([api("/api/admin/businesses"),api("/api/admin/conversations"),api("/api/admin/leads")]);
-    businessCache = businesses; conversationCache = conversations; leadCache = leads;
-    renderBusinesses(); renderConversations(); renderLeads();
+    const conversations = await api("/api/admin/conversations");
+    renderConversations(conversations);
   } catch (error) {
-    if (/Sesión|No autorizado/i.test(error.message)) showLogin(); else if (!quiet) $("global-error").textContent = error.message;
+    // La actualización silenciosa no debe interrumpir el trabajo del asesor.
+    console.warn("No se pudo actualizar la lista de conversaciones:", error);
   }
 }
 
-document.addEventListener("click", async event => {
-  const viewButton = event.target.closest("[data-view]");
-  if (viewButton) { setView(viewButton.dataset.view); return; }
-  const button = event.target.closest("button"); if (!button) return;
+async function loadData() {
+  $("global-error").textContent = "";
+
   try {
-    if (button.dataset.openConversation) { selectedConversationId = button.dataset.openConversation; setView("conversations"); renderConversationList(); renderSelectedConversation(); }
-    if (button.dataset.filter) { activeFilter = button.dataset.filter; document.querySelectorAll(".filter-btn").forEach(b => b.classList.toggle("active",b === button)); renderConversationList(); }
-    if (button.dataset.editBusiness) {
-      const business = businessCache.find(item => item.slug === button.dataset.editBusiness); if (!business) return;
-      const form = $("business-form"); for (const [key,value] of Object.entries(business)) { const field = form.elements.namedItem(key); if (field && "value" in field) field.value = value ?? ""; }
-      setView("businesses"); $("business-feedback").textContent = `Editando ${business.name}. Guardá para aplicar los cambios.`; form.scrollIntoView({behavior:"smooth",block:"center"});
+    const [businesses, conversations, leads] = await Promise.all([
+      api("/api/admin/businesses"),
+      api("/api/admin/conversations"),
+      api("/api/admin/leads")
+    ]);
+
+    businessCache = businesses;
+    $("business-count").textContent = businesses.length;
+
+    $("lead-count").textContent = leads.length;
+
+    $("business-list").innerHTML = businesses.length
+      ? `<table>
+          <thead>
+            <tr>
+              <th>Empresa</th>
+              <th>Identificador</th>
+              <th>Estado</th>
+              <th>WhatsApp ID</th><th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${businesses.map(b => `
+              <tr>
+                <td>${escapeHtml(b.name)}</td>
+                <td>${escapeHtml(b.slug)}</td>
+                <td>${b.active ? "Activa" : "Inactiva"}</td>
+                <td>${escapeHtml(b.phone_number_id || "—")}</td>
+                <td><button class="btn ghost" data-edit-business="${escapeHtml(b.slug)}">Editar</button> <button class="btn ghost" data-toggle-business="${escapeHtml(b.slug)}" data-active="${b.active}">${b.active ? "Desactivar" : "Activar"}</button></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>`
+      : `<p class="muted">Todavía no hay empresas registradas.</p>`;
+
+    renderConversations(conversations);
+
+    $("lead-list").innerHTML = leads.length
+      ? leads.slice(0, 12).map(l => `
+          <div class="item">
+            <strong>
+              ${escapeHtml(l.customer_name || l.customer_id)}
+            </strong>
+            <small>
+              ${escapeHtml(l.business_name)} ·
+              ${escapeHtml(l.need || "Sin detalle")}
+            </small>
+            <div class="item-actions">
+              <button class="btn ghost" data-delete-lead="${escapeHtml(l.id)}">Quitar de potenciales</button>
+            </div>
+          </div>
+        `).join("")
+      : `<p>No hay leads registrados todavía.</p>`;
+
+  } catch (error) {
+    if (String(error.message).includes("Sesión") ||
+        String(error.message).includes("No autorizado")) {
+      showLogin();
+    } else {
+      $("global-error").textContent = error.message;
     }
-    if (button.dataset.toggleBusiness) { await api(`/api/admin/businesses/${encodeURIComponent(button.dataset.toggleBusiness)}/active`,{method:"PATCH",body:JSON.stringify({active:button.dataset.active !== "true"})}); await loadData(); }
-    if (button.dataset.resume) { if (!confirm("¿Reactivar las respuestas automáticas para esta conversación?")) return; await api(`/api/admin/conversations/${encodeURIComponent(button.dataset.resume)}/resume`,{method:"POST"}); await loadData(true); }
-    if (button.dataset.deleteLead) { if (!confirm("¿Quitar este potencial cliente de la lista? No se eliminará su conversación ni su historial.")) return; await api(`/api/admin/leads/${encodeURIComponent(button.dataset.deleteLead)}`,{method:"DELETE"}); await loadData(true); }
-  } catch (error) { alert(error.message); }
+  }
+}
+
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  try {
+    if (button.dataset.editBusiness) {
+      const business = businessCache.find(item => item.slug === button.dataset.editBusiness);
+      if (!business) return;
+      const form = $("business-form");
+      for (const [key, value] of Object.entries(business)) {
+        const field = form.elements.namedItem(key);
+        if (field && "value" in field) field.value = value ?? "";
+      }
+      form.scrollIntoView({ behavior: "smooth", block: "center" });
+      $("business-feedback").textContent = "Editando " + business.name + ". Guardá el formulario para aplicar los cambios.";
+    }
+    if (button.dataset.toggleBusiness) {
+      const active = button.dataset.active !== "true";
+      await api(`/api/admin/businesses/${encodeURIComponent(button.dataset.toggleBusiness)}/active`, {
+        method: "PATCH", body: JSON.stringify({ active })
+      });
+      await loadData();
+    }
+    if (button.dataset.reply) {
+      const message = prompt("Escribí la respuesta para el cliente:");
+      if (!message || !message.trim()) return;
+      const result = await api(`/api/admin/conversations/${encodeURIComponent(button.dataset.reply)}/reply`, {
+        method: "POST", body: JSON.stringify({ message: message.trim() })
+      });
+      alert(result.sentToWhatsApp ? "Respuesta enviada por WhatsApp y guardada." : "Respuesta enviada al chat web. El cliente la verá automáticamente.");
+      await loadData();
+    }
+    if (button.dataset.resume) {
+      if (!confirm("¿Reactivar las respuestas automáticas para esta conversación?")) return;
+      await api(`/api/admin/conversations/${encodeURIComponent(button.dataset.resume)}/resume`, { method: "POST" });
+      await loadData();
+    }
+    if (button.dataset.deleteLead) {
+      if (!confirm("¿Quitar este potencial cliente de la lista? Esta acción no elimina la conversación ni el historial del chat.")) return;
+      await api(`/api/admin/leads/${encodeURIComponent(button.dataset.deleteLead)}`, { method: "DELETE" });
+      await loadData();
+    }
+  } catch (error) {
+    alert(error.message);
+  }
 });
 
-$("login-form").addEventListener("submit", async event => {
-  event.preventDefault(); const form = new FormData(event.currentTarget); const button = event.currentTarget.querySelector('button[type="submit"]');
-  $("login-error").textContent = ""; button.disabled = true; button.textContent = "Ingresando…";
-  try { await api("/api/admin/login",{method:"POST",body:JSON.stringify({username:form.get("username"),password:form.get("password")})}); event.currentTarget.reset(); showDashboard(); await loadData(); }
-  catch(error) { $("login-error").textContent = error.message; }
-  finally { button.disabled = false; button.textContent = "Ingresar al panel"; }
+$("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const loginForm = event.currentTarget;
+  const loginButton = loginForm.querySelector('button[type="submit"]');
+
+  $("login-error").textContent = "";
+  loginButton.disabled = true;
+  loginButton.textContent = "Ingresando...";
+
+  const form = new FormData(loginForm);
+
+  try {
+    await api("/api/admin/login", {
+      method: "POST",
+      body: JSON.stringify({
+        username: form.get("username"),
+        password: form.get("password")
+      })
+    });
+
+    if (loginForm && loginForm.isConnected && typeof loginForm.reset === "function") loginForm.reset();
+    showDashboard();
+    await loadData();
+
+  } catch (error) {
+    $("login-error").textContent = error.message;
+  } finally {
+    loginButton.disabled = false;
+    loginButton.textContent = "Ingresar al panel";
+  }
 });
-$("logout").addEventListener("click",async()=>{await api("/api/admin/logout",{method:"POST"}).catch(()=>{});showLogin();});
-$("refresh").addEventListener("click",()=>loadData());
-$("conversation-search").addEventListener("input",renderConversationList);
-$("mobile-menu").addEventListener("click",()=>$ ("sidebar").classList.toggle("open"));
-$("reset-business-form").addEventListener("click",()=>{$("business-form").reset();$("business-feedback").textContent="Formulario limpio.";});
-$("business-form").addEventListener("submit",async event=>{
-  event.preventDefault(); const form=event.currentTarget; const data=Object.fromEntries(new FormData(form).entries()); data.phone_number_id=data.phone_number_id.trim()||null;
-  const button=form.querySelector('button[type="submit"]'); button.disabled=true; button.textContent="Guardando…";
-  try { await api("/api/admin/businesses",{method:"POST",body:JSON.stringify(data)}); $("business-feedback").textContent="Empresa guardada correctamente."; form.reset(); await loadData(true); }
-  catch(error) { $("business-feedback").textContent=error.message; }
-  finally {button.disabled=false;button.textContent="Guardar empresa";}
+
+$("logout").addEventListener("click", async () => {
+  await api("/api/admin/logout", {
+    method: "POST"
+  }).catch(() => {});
+
+  showLogin();
 });
-api("/api/admin/me").then(()=>{showDashboard();return loadData();}).catch(showLogin);
-window.setInterval(()=>{if(!dashboard.classList.contains("hidden")&&!document.hidden)loadData(true);},5000);
+
+$("refresh").addEventListener("click", loadData);
+
+$("business-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const businessForm = event.currentTarget;
+  const form = new FormData(businessForm);
+  const data = Object.fromEntries(form.entries());
+
+  data.phone_number_id = data.phone_number_id.trim() || null;
+
+  try {
+    await api("/api/admin/businesses", {
+      method: "POST",
+      body: JSON.stringify(data)
+    });
+
+    $("business-feedback").textContent =
+      "Empresa guardada correctamente.";
+
+    if (businessForm && businessForm.isConnected && typeof businessForm.reset === "function") businessForm.reset();
+    await loadData();
+
+  } catch (error) {
+    $("business-feedback").textContent = error.message;
+  }
+});
+
+api("/api/admin/me")
+  .then(() => {
+    showDashboard();
+    return loadData();
+  })
+  .catch(() => {
+    showLogin();
+  });
+window.setInterval(refreshConversationsQuietly, 2000);
+
+
+// Centro independiente de conocimiento del asistente propio de CalcetinFixs.
+const knowledgeForm = $("bot-knowledge-form");
+if (knowledgeForm) {
+  async function loadBotKnowledge() {
+    const data = await api("/api/admin/bot-knowledge");
+    const sections = data.sections || {};
+    for (const field of knowledgeForm.elements) {
+      if (field.name && Object.prototype.hasOwnProperty.call(sections, field.name)) field.value = sections[field.name] || "";
+    }
+  }
+  knowledgeForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = knowledgeForm.querySelector('button[type="submit"]');
+    const values = Object.fromEntries(new FormData(knowledgeForm).entries());
+    button.disabled = true;
+    $("knowledge-feedback").textContent = "Guardando…";
+    try {
+      await api("/api/admin/bot-knowledge", { method: "PUT", body: JSON.stringify(values) });
+      $("knowledge-feedback").textContent = "Información guardada correctamente.";
+    } catch (error) {
+      $("knowledge-feedback").textContent = error.message;
+    } finally { button.disabled = false; }
+  });
+  loadBotKnowledge().catch(error => { $("knowledge-feedback").textContent = error.message; });
+}
+
+// Navegación simple por módulos; no cambia las operaciones existentes.
+document.querySelectorAll("[data-admin-view]").forEach(link => {
+  link.addEventListener("click", event => {
+    event.preventDefault();
+    const target = link.dataset.adminView;
+    document.querySelectorAll("[data-admin-panel]").forEach(panel => panel.classList.toggle("hidden", panel.dataset.adminPanel !== target));
+    document.querySelectorAll("[data-admin-view]").forEach(item => item.classList.toggle("active", item === link));
+    const heading = $("view-heading");
+    if (heading) heading.textContent = link.textContent.trim();
+  });
+});

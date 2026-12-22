@@ -126,7 +126,17 @@ export async function chat(slug: string, customerId: string, text: string, chann
     return { reply: confirmationParts.join("\n\n"), replies: confirmationParts, handoff: true };
   }
 
-  const reply = await answer(business, old, text);
+  let ownerKnowledge = "";
+  // La ficha global de CalcetinFixs solo se incorpora al asistente propio; nunca a empresas clientes.
+  if (/calcetin/i.test(business.name) || /calcetin[-_]?fixs/i.test(business.slug)) {
+    const knowledge = await query<{ sections: Record<string, string> }>(
+      "SELECT sections FROM owner_bot_knowledge WHERE id=1 LIMIT 1"
+    );
+    const sections = knowledge.rows[0]?.sections || {};
+    ownerKnowledge = Object.entries(sections).filter(([, value]) => String(value || "").trim())
+      .map(([key, value]) => `${key.toUpperCase()}:\n${value}`).join("\n\n");
+  }
+  const reply = await answer(business, old, text, ownerKnowledge);
   const replies = splitAssistantMessages(reply);
   const assistantMessages = (replies.length ? replies : ["No pude generar una respuesta en este momento. ¿Podés intentarlo nuevamente?"])
     .map(content => ({ role: "assistant" as const, content }));
