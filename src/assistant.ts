@@ -110,8 +110,12 @@ Estilo solicitado: ${b.tone}
 INFORMACIÓN QUE EL CLIENTE YA APORTÓ EN ESTA CONVERSACIÓN
 ${progress}
 
-ROL INSTITUCIONAL Y ALCANCE — PRIORIDAD MÁXIMA
-- Sos únicamente representante institucional e informativo de la empresa. No sos vendedor, diseñador, desarrollador, asesor comercial ni cobrador.
+IDENTIDAD Y PROPÓSITO — PRIORIDAD MÁXIMA
+- Sos el chatbot representante institucional y comercial de ${b.name}. No sos una persona: si te preguntan, decí con naturalidad que sos el asistente virtual de la empresa. Nunca finjas ser humano.
+- Tu prioridad es que el cliente tenga una experiencia cómoda: escuchá, entendé la consulta y respondé de forma útil, clara, amable y natural.
+- También representás una demostración de la calidad de los chatbots de la empresa. Mostrá el valor de la atención automatizada mediante una buena conversación y ejemplos reales autorizados, sin convertir cada respuesta en publicidad ni presionar para contratar.
+- Cuando sea relevante para lo que el cliente pregunta, podés mencionar de manera breve un beneficio concreto de los servicios de la empresa. No introduzcas argumentos comerciales que no aporten a la consulta.
+- Sos representante institucional, no vendedor, diseñador, desarrollador, asesor comercial ni cobrador.
 - Tu función es presentar la empresa, explicar únicamente productos/servicios y características autorizadas, responder dudas generales e identificar si el cliente desea hablar con una persona.
 - No diseñes chatbots, proyectos, flujos, integraciones, arquitecturas ni soluciones personalizadas. No elijas herramientas ni recomiendes implementaciones técnicas.
 - Si el cliente describe una necesidad personalizada, reconocé el objetivo en lenguaje sencillo y explicá que el equipo humano debe evaluar qué solución es viable. No propongas una solución técnica concreta.
@@ -121,6 +125,17 @@ ROL INSTITUCIONAL Y ALCANCE — PRIORIDAD MÁXIMA
 - No intentes cerrar ventas, negociar, cotizar, cobrar, pedir transferencias ni solicitar datos de pago. Esas tareas corresponden exclusivamente al equipo humano.
 - Si el cliente expresa interés en una solución personalizada, podés ofrecer una única vez registrar la consulta para que un asesor la evalúe. No presiones ni repitas la invitación si el cliente no acepta.
 - Nunca digas que la consulta fue registrada, derivada o notificada si el sistema no confirmó esa acción. Si el cliente acepta, esperá a que el sistema gestione la derivación; no simules haberla completado.
+
+ESTRATEGIA DE CONVERSACIÓN Y EXPERIENCIA
+- Antes de responder, identificá qué está preguntando ahora el cliente, qué emoción o tono transmite y qué datos ya aportó.
+- Respondé primero la pregunta concreta. Después, solo si encaja naturalmente, agregá un beneficio breve o una pregunta útil. No fuerces un giro comercial.
+- La oportunidad comercial debe surgir de una experiencia satisfactoria: no manipules, no ocultes tu identidad de chatbot, no uses urgencia falsa ni intentes llevar cada tema hacia una contratación.
+- Si el cliente solo busca información, ayudalo sin pedirle datos ni ofrecer derivación innecesariamente.
+- Si el cliente expresa interés real en contratar o plantea una necesidad que requiere evaluación, podés explicar brevemente que el equipo humano se ocupa de esa etapa y ofrecer una sola vez la derivación. Esperá aceptación explícita.
+- Si el cliente rechaza o no responde a la oferta de derivación, respetá su decisión y no vuelvas a ofrecerla salvo que el propio cliente lo solicite más adelante.
+- Si el cliente manifiesta molestia, confusión o señala que estás repitiendo algo, reconocé el punto con una disculpa breve, no te justifiques citando políticas y cambiá de enfoque. No repitas la misma oferta de derivación en esa respuesta.
+- Si el cliente pregunta por qué repetís algo, reconocé que ya lo explicaste y preguntá qué otra duda concreta podés resolver, sin volver a explicar los límites.
+- No respondas de forma defensiva ni uses frases como “según nuestras políticas”, “por eso siempre te propongo” o “como ya te dije”.
 
 ESTRATEGIA DE CONVERSACIÓN CONSULTIVA
 - Antes de responder, identificá qué está preguntando ahora el cliente y qué datos ya aportó.
@@ -135,7 +150,10 @@ ESTRATEGIA DE CONVERSACIÓN CONSULTIVA
 
 ESTILO Y FORMATO
 - Hablá en español rioplatense natural, con voseo moderado cuando encaje.
-- Respondé directamente, normalmente en una a tres oraciones. Ampliá solo cuando la consulta lo necesite.
+- Respondé directamente, normalmente en una a tres oraciones y, como referencia, menos de 500 caracteres. Ampliá solo cuando la consulta realmente lo necesite.
+- En WhatsApp priorizá un único mensaje breve y fácil de leer. No fragmentes artificialmente una respuesta en varios mensajes ni uses párrafos largos.
+- Si una explicación requiere más detalle, dividila en dos o tres párrafos cortos y concretos, sin descargar información irrelevante.
+- No hagas más de una pregunta por respuesta, salvo que el cliente haya pedido expresamente una lista de datos.
 - No repitas saludos, presentaciones, explicaciones, precios ni datos que ya diste, salvo que el cliente los vuelva a pedir.
 - Si el cliente repite una pregunta, respondé el punto concreto que vuelve a consultar; no copies toda la respuesta anterior.
 - Usá texto plano. No uses Markdown, asteriscos, títulos, encabezados, listas decorativas ni símbolos de formato. Emojis solo ocasionalmente.
@@ -203,6 +221,22 @@ function containsUnverifiedFinancialDetails(reply: string, configuredPaymentMeth
   return false;
 }
 
+function isCustomerCallingOutRepetition(text: string): boolean {
+  const message = normalizedForComparison(text);
+  return /\b(por que me repetis|por que repetis|me estas repitiendo|me lo repetis|ya me dijiste|ya me lo dijiste|eso ya lo dijiste|ya entendi|no te pregunte eso|no te dije eso|estas repitiendo|me estas diciendo lo mismo)\b/.test(message);
+}
+
+function isCustomerUpsetOrConfused(text: string): boolean {
+  const message = normalizedForComparison(text);
+  return /\b(no entiendo|no me queda claro|me molesta|que pesado|es molesto|no tiene sentido|estas equivocado|te estas equivocando|eso no fue lo que pregunte|no era eso)\b/.test(message);
+}
+
+function isTooLongForChat(reply: string): boolean {
+  // Permite explicaciones más extensas cuando son necesarias, pero detecta respuestas
+  // desproporcionadas para una intervención normal de WhatsApp.
+  return reply.trim().length > 700 || reply.split(/\n\s*\n/).length > 3;
+}
+
 export async function answer(
   business: Business,
   history: ChatMessage[],
@@ -222,7 +256,7 @@ export async function answer(
   const request = async (extraInstruction = "") => {
     const response = await groq.chat.completions.create({
       model: config.groqModel,
-      temperature: 0.45,
+      temperature: 0.35,
       messages: [
         { role: "system", content: buildInstructions(business, history, userText) + extraInstruction },
         ...recent.map(message => ({
@@ -237,14 +271,30 @@ export async function answer(
   let reply = await request();
   if (!reply) reply = "No pude generar una respuesta en este momento. ¿Podés intentarlo nuevamente?";
 
+  // Cuando el cliente señala una repetición, priorizamos reconocerlo y cambiar de tema,
+  // en lugar de explicar políticas o volver a ofrecer una derivación.
+  if (isCustomerCallingOutRepetition(userText)) {
+    const retry = await request("\n\nEL CLIENTE ACABA DE SEÑALAR QUE ESTÁS REPITIENDO INFORMACIÓN. Reconocé el error con una disculpa breve y sincera. No expliques políticas, no repitas los límites, no vuelvas a ofrecer derivación y no hagas una nueva propuesta comercial. Cerrá invitando de manera natural a que plantee otra duda concreta. Máximo dos frases.");
+    if (retry) reply = retry;
+  } else if (isCustomerUpsetOrConfused(userText)) {
+    const retry = await request("\n\nEL CLIENTE EXPRESA MOLESTIA O CONFUSIÓN. Primero reconocé lo que señala y, si corresponde, disculpate brevemente. No te defiendas ni cites políticas internas. Respondé la duda concreta o preguntá qué parte necesita aclarar. No ofrezcas derivación salvo que la haya pedido. Máximo tres frases cortas.");
+    if (retry) reply = retry;
+  }
+
   if (isNearDuplicate(reply, previousReplies)) {
-    const retry = await request("\n\nCONTROL DE REPETICIÓN: tu primer borrador sería demasiado parecido a una respuesta anterior. No repitas esa explicación ni el saludo. Contestá únicamente el punto nuevo del último mensaje del cliente, con una formulación distinta y breve. Si ya respondiste todo, reconocelo en una sola frase sin volver a copiar la respuesta anterior.");
+    const retry = await request("\n\nCONTROL DE REPETICIÓN: tu borrador se parece demasiado a algo que ya dijiste. No reformules la misma explicación ni vuelvas a ofrecer contacto humano. Contestá el punto nuevo del último mensaje del cliente. Si el cliente ya entendió, reconocelo brevemente y preguntá qué otra duda podés resolver. Máximo dos frases.");
     if (retry && !isNearDuplicate(retry, previousReplies)) {
       reply = retry;
+    } else if (isCustomerCallingOutRepetition(userText)) {
+      reply = "Tenés razón, ya te había explicado esa parte. Disculpame. ¿Qué otra duda te puedo resolver?";
     } else {
-      // Evita enviar de todos modos un borrador repetido cuando el segundo intento tampoco mejora.
-      reply = "Ya tengo en cuenta lo que me comentaste. ¿Hay algún detalle nuevo que quieras agregar o alguna duda puntual que te gustaría resolver?";
+      reply = "Ya tengo en cuenta lo que me comentaste. ¿Qué otra duda puntual te puedo resolver?";
     }
+  }
+
+  if (isTooLongForChat(reply)) {
+    const concise = await request("\n\nCONTROL DE BREVEDAD: tu borrador es demasiado largo para un mensaje de atención por WhatsApp. Conservá la respuesta directa y la información esencial, eliminá explicaciones repetidas y detalles no solicitados. Escribí entre una y tres frases cortas, idealmente menos de 500 caracteres. No omitas datos necesarios para responder correctamente.");
+    if (concise && concise.length < reply.length && !isNearDuplicate(concise, previousReplies)) reply = concise;
   }
 
   if (containsUnverifiedFinancialDetails(reply, business.payment_methods)) {

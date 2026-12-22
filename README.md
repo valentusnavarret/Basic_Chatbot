@@ -75,6 +75,14 @@ En conversaciones web, el panel guarda una respuesta manual en el historial, per
 El webhook verifica la firma y registra IDs de mensajes para evitar procesarlos más de una vez. Ejecutar primero la migración SQL 002. La respuesta a mensajes está sujeta a las ventanas y políticas vigentes de WhatsApp/Meta.
 
 
+## Identidad y experiencia del representante virtual
+- El asistente se presenta como chatbot de la empresa y no finge ser una persona.
+- Prioriza responder la consulta actual con información autorizada y demuestra el valor del servicio mediante una buena atención, sin convertir cada turno en una invitación comercial.
+- No diseña soluciones, no cotiza, no negocia ni cobra. Las necesidades personalizadas se explican en términos generales y se derivan al equipo humano solo si el cliente acepta expresamente.
+- Si el cliente manifiesta molestia o señala una repetición, el asistente debe reconocerlo, disculparse brevemente y cambiar de enfoque, sin citar políticas internas ni insistir con la derivación.
+- Las respuestas habituales se mantienen breves (una a tres frases). Se intenta reformular borradores similares a respuestas recientes y acortar respuestas desproporcionadas.
+- La detección de interés comercial puede registrar una oportunidad en leads, pero no activa por sí sola la derivación humana. La transferencia requiere solicitud directa del cliente o aceptación explícita de una oferta de derivación.
+
 ## Comportamiento de mensajes salientes y reinicios
 - El inicio del servidor no envía mensajes a clientes. `start()` solo valida la configuración, comprueba la base de datos y abre el puerto HTTP.
 - En WhatsApp, el bot responde únicamente al recibir un mensaje entrante de texto válido por el webhook de Meta. Los eventos de estado y los reinicios no generan saludos.
