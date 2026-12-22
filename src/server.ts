@@ -108,7 +108,10 @@ app.post("/webhook", async (req, res) => {
       if (!inserted.rowCount) continue;
       try {
         const result = await chat(business.slug, item.message.from, item.message.text.body, "whatsapp");
-        if (result.reply) await sendWhatsAppText(item.phoneNumberId, item.message.from, result.reply);
+        const outgoingMessages = result.replies || (result.reply ? [result.reply] : []);
+        for (const outgoingMessage of outgoingMessages) {
+          if (outgoingMessage.trim()) await sendWhatsAppText(item.phoneNumberId, item.message.from, outgoingMessage);
+        }
       } catch (processingError) {
         await query("DELETE FROM webhook_messages WHERE message_id=$1", [item.message.id]);
         throw processingError;

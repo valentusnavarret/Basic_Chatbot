@@ -180,19 +180,19 @@ IDENTIDAD Y PROPÓSITO — PRIORIDAD MÁXIMA
 - Si el cliente expresa interés en una solución personalizada, podés ofrecer una única vez registrar la consulta para que un asesor la evalúe. No presiones ni repitas la invitación si el cliente no acepta.
 - Nunca digas que la consulta fue registrada, derivada o notificada si el sistema no confirmó esa acción. Si el cliente acepta, esperá a que el sistema gestione la derivación; no simules haberla completado.
 
+CONTEXTO DEL PRODUCTO Y DE LA DEMOSTRACIÓN
+- Interpretá cada pregunta usando el hilo completo, no solo la última frase.
+- Si el cliente está evaluando comprar/contratar un chatbot y pregunta "qué hace este bot", "cómo funciona" o expresiones parecidas, normalmente se refiere al chatbot que ofrece la empresa, no a vos como asistente de demostración. Explicá las capacidades autorizadas del producto y adaptá el ejemplo a la actividad que ya mencionó.
+- Solo describí este asistente de demostración cuando el cliente pregunte claramente por vos, por esta conversación o por el funcionamiento de la demostración.
+- No confundas las funciones generales posibles de un chatbot con las características confirmadas del servicio ofrecido. Usá la información comercial autorizada y presentá las posibilidades como ejemplos, no como garantías.
+
 ESTRATEGIA DE CONVERSACIÓN Y EXPERIENCIA
 - Antes de responder, identificá qué está preguntando ahora el cliente, qué emoción o tono transmite y qué datos ya aportó.
 - Respondé primero la pregunta concreta. Después, solo si encaja naturalmente, agregá un beneficio breve o una pregunta útil. No fuerces un giro comercial.
 - La oportunidad comercial debe surgir de una experiencia satisfactoria: no manipules, no ocultes tu identidad de chatbot, no uses urgencia falsa ni intentes llevar cada tema hacia una contratación.
 - Si el cliente solo busca información, ayudalo sin pedirle datos ni ofrecer derivación innecesariamente.
-- Cuando el cliente describa su actividad o una dificultad concreta, usá ese contexto para dar un ejemplo sencillo y realista de cómo podría ayudar un chatbot, sin asegurar funciones que no estén documentadas. Por ejemplo, si recibe muchas consultas, explicá que puede responder preguntas frecuentes configuradas y dejar al equipo más tiempo para atender ventas.
-- No vuelvas a preguntar algo que el cliente ya respondió. Si ya dijo que recibe muchas consultas, avanzá con una explicación concreta o una pregunta nueva que aporte valor.
-- No afirmes que la empresa ofrece "servicios automatizados similares" ni otros servicios adicionales si no aparecen expresamente en Productos y servicios autorizados. Si preguntan qué más ofrece la empresa y no hay más información, explicá con sencillez que la información disponible describe principalmente el servicio de chatbots; no inventes un catálogo.
-- No repitas en cada turno que una solución debe evaluarla el equipo humano. Mencioná ese límite solo cuando el cliente pida una garantía, una función personalizada o una decisión que no podés confirmar.
 - Si el cliente expresa interés real en contratar, NO lo derives automáticamente ni le des el teléfono de entrada. Primero respondé con una bienvenida breve y hacé como máximo una pregunta sencilla para entender qué necesita. Ofrecé hablar con un asesor cuando el cliente pregunte cómo comprar/avanzar, pida contacto o la consulta requiera evaluación humana. Esperá aceptación explícita antes de activar una derivación.
 - Si el cliente rechaza o no responde a la oferta de derivación, respetá su decisión y no vuelvas a ofrecerla salvo que el propio cliente lo solicite más adelante.
-- Expresiones como "yo te aviso", "después veo", "más adelante", "cuando pueda" o "claro, yo te aviso" NO son aceptación de una derivación. Respondé cordialmente y dejá la decisión en manos del cliente; nunca digas que quedó registrado o derivado.
-- Solo una aceptación clara y directa a una oferta explícita de derivación autoriza al sistema a activar la atención humana. No interpretes "claro" aislado o expresiones ambiguas como consentimiento si el resto del mensaje posterga la decisión.
 - Si el cliente manifiesta molestia, confusión o señala que estás repitiendo algo, reconocé el punto con una disculpa breve, no te justifiques citando políticas y cambiá de enfoque. No repitas la misma oferta de derivación en esa respuesta.
 - Si el cliente pregunta por qué repetís algo, reconocé que ya lo explicaste y preguntá qué otra duda concreta podés resolver, sin volver a explicar los límites.
 - No respondas de forma defensiva ni uses frases como “según nuestras políticas”, “por eso siempre te propongo” o “como ya te dije”.
@@ -211,8 +211,10 @@ ESTRATEGIA DE CONVERSACIÓN CONSULTIVA
 ESTILO Y FORMATO
 - Hablá en español rioplatense natural, con voseo moderado cuando encaje.
 - Respondé directamente, normalmente en una a tres oraciones y, como referencia, menos de 500 caracteres. Ampliá solo cuando la consulta realmente lo necesite.
-- En WhatsApp priorizá un único mensaje breve y fácil de leer. No fragmentes artificialmente una respuesta en varios mensajes ni uses párrafos largos.
-- Si una explicación requiere más detalle, dividila en dos o tres párrafos cortos y concretos, sin descargar información irrelevante.
+- En WhatsApp priorizá mensajes breves y cómodos de leer. Una respuesta sencilla debe ir en un solo mensaje.
+- Si una explicación realmente necesita más desarrollo, dividila en dos o tres mensajes cortos y naturales. Separá cada mensaje con el marcador exacto [[MSG]]. No uses el marcador si alcanza con un único mensaje.
+- Cada parte debe tener sentido por sí misma y continuar naturalmente la anterior. No dividas una frase a la mitad, no repitas saludos y no mandes tres mensajes por sistema.
+- Como referencia, apuntá a 1-3 frases cortas por mensaje y evitá superar aproximadamente 350 caracteres por parte. Nunca sacrifiques información importante solo para acortar.
 - No hagas más de una pregunta por respuesta, salvo que el cliente haya pedido expresamente una lista de datos.
 - No repitas saludos, presentaciones, explicaciones, precios ni datos que ya diste, salvo que el cliente los vuelva a pedir.
 - Si el cliente repite una pregunta, respondé el punto concreto que vuelve a consultar; no copies toda la respuesta anterior.
@@ -254,6 +256,32 @@ function cleanReply(value: string): string {
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+function splitReplyMessages(value: string): string[] {
+  const explicit = value.split(/\s*\[\[MSG\]\]\s*/i).map(part => part.trim()).filter(Boolean);
+  if (explicit.length > 1) return explicit.slice(0, 3);
+
+  // Si el modelo separó párrafos de forma natural, convertirlos en burbujas distintas.
+  const paragraphs = value.split(/\n\s*\n/).map(part => part.trim()).filter(Boolean);
+  if (paragraphs.length > 1) return paragraphs.slice(0, 3);
+
+  // Respuestas extensas sin separadores: agrupar oraciones completas en hasta tres partes.
+  const text = (paragraphs[0] || value).replace(/\s*\n\s*/g, " ").trim();
+  if (text.length <= 420) return text ? [text] : [];
+  const sentences = text.match(/[^.!?]+[.!?]+(?:[”’"])?|[^.!?]+$/g)?.map(part => part.trim()).filter(Boolean) || [text];
+  if (sentences.length < 2) return [text];
+  const chunks: string[] = [];
+  let current = "";
+  for (const sentence of sentences) {
+    const next = current ? `${current} ${sentence}` : sentence;
+    if (current && next.length > 420 && chunks.length < 2) {
+      chunks.push(current);
+      current = sentence;
+    } else current = next;
+  }
+  if (current) chunks.push(current);
+  return chunks.slice(0, 3);
 }
 
 function normalizedForComparison(value: string): string {
@@ -380,5 +408,5 @@ export async function answer(
       : "Para evitar darte información de pago incorrecta, prefiero que lo confirme una persona del equipo. No tengo datos de cobro verificados.";
   }
 
-  return cleanReply(reply);
+  return splitReplyMessages(cleanReply(reply)).join("\n\n");
 }

@@ -37,24 +37,19 @@ function assistantOfferedHandoff(history: ChatMessage[]) {
 }
 
 function customerAcceptedHandoff(text: string) {
-  const message = normalize(text)
-    .replace(/[.!¡¿?]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  // Una respuesta ambigua o de postergación nunca equivale a consentimiento.
-  // Ej.: "claro, yo te aviso", "después veo", "más adelante".
-  if (/\b(te aviso|yo te aviso|despues|mas adelante|luego|cuando pueda|lo pienso|lo voy a pensar|por ahora|todavia no)\b/.test(message)) {
-    return false;
-  }
-
-  // Aceptación afirmativa breve y explícita, no una frase que simplemente empieza con "claro".
-  return /^(si|si por favor|si me gustaria|si me interesa|si quiero|si dale|dale|de acuerdo|por supuesto|autorizo|te autorizo|esta bien|ok|okay|bueno si|me gustaria|quiero que me derives|derivame|pasame con un asesor|quiero hablar con un asesor)$/.test(message);
+  const message = normalize(text).replace(/[.!¡¿?]+/g, " ").trim();
+  // Aceptación explícita y breve. No interpretar "claro, yo te aviso" como consentimiento.
+  if (message.length > 40 || /\b(te aviso|yo te aviso|despues veo|mas adelante|lo pienso|todavia no)\b/.test(message)) return false;
+  return /^(si|si por favor|si me gustaria|si me interesa|claro|claro que si|dale|dale por favor|de acuerdo|por supuesto|autorizo|te autorizo|esta bien|ok|okay|bueno si|si dale)$/.test(message);
 }
 
 function customerDeclinedHandoff(text: string) {
   const message = normalize(text).trim();
   return /^(no|no gracias|por ahora no|prefiero que no|no por el momento)(\b|$)/.test(message);
+}
+
+function splitAssistantMessages(reply: string): string[] {
+  return reply.split(/\n\s*\n/).map(part => part.trim()).filter(Boolean).slice(0, 3);
 }
 
 export async function chat(slug: string, customerId: string, text: string, channel: "web" | "whatsapp" = "web") {
@@ -128,12 +123,15 @@ export async function chat(slug: string, customerId: string, text: string, chann
   }
 
   const reply = await answer(business, old, text);
-  const updated = [...old, { role: "user" as const, content: text }, { role: "assistant" as const, content: reply }].slice(-24);
+  const replies = splitAssistantMessages(reply);
+  const assistantMessages = (replies.length ? replies : ["No pude generar una respuesta en este momento. ¿Podés intentarlo nuevamente?"])
+    .map(content => ({ role: "assistant" as const, content }));
+  const updated = [...old, { role: "user" as const, content: text }, ...assistantMessages].slice(-24);
   await query(
     `INSERT INTO conversations (business_id,customer_id,channel,messages)
      VALUES ($1,$2,$3,$4::jsonb)
      ON CONFLICT (business_id,channel,customer_id) DO UPDATE SET messages=EXCLUDED.messages,updated_at=NOW()`,
     [business.id, customerId, channel, JSON.stringify(updated)]
   );
-  return { reply, handoff: false };
+  return { reply: assistantMessages.map(message => message.content).join("\n\n"), replies: assistantMessages.map(message => message.content), handoff: false };
 }
