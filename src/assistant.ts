@@ -146,12 +146,9 @@ function contactIsConfigured(value: string): boolean {
   return Boolean(value.trim() && digits.length >= 7);
 }
 
-export function buildInstructions(b: Business, history: ChatMessage[] = [], userText = "", ownerKnowledge = "") {
+export function buildInstructions(b: Business, history: ChatMessage[] = [], userText = "") {
   const progress = buildConversationProgress(history, userText);
   return `Sos el asistente virtual de ${b.name}. Tu trabajo es ayudar a sus clientes de manera clara, cálida, profesional y natural.
-
-INFORMACIÓN ADICIONAL ADMINISTRADA DESDE EL PANEL (si está completada, también es información autorizada):
-${ownerKnowledge || "Sin información adicional configurada."}
 
 INFORMACIÓN AUTORIZADA DEL NEGOCIO
 Rubro: ${b.category}
@@ -323,8 +320,7 @@ function isTooLongForChat(reply: string): boolean {
 export async function answer(
   business: Business,
   history: ChatMessage[],
-  userText: string,
-  ownerKnowledge = ""
+  userText: string
 ) {
   if (!config.anthropicApiKey && !config.groqKey) {
     throw new Error("Falta ANTHROPIC_API_KEY en el entorno.");
@@ -343,7 +339,7 @@ export async function answer(
       content: message.content
     }));
     const content = await callModel(
-      buildInstructions(business, history, userText, ownerKnowledge) + extraInstruction,
+      buildInstructions(business, history, userText) + extraInstruction,
       messages,
       1200,
       0.35

@@ -184,36 +184,6 @@ const businessSchema = z.object({
   objective: z.string().max(1000).default("Atender consultas y captar potenciales clientes"),
   tone: z.string().max(500).default("Amable y profesional"), phone_number_id: z.string().max(100).nullable().optional()
 });
-const ownerKnowledgeSchema = z.object({
-  company: z.string().max(10000).default(""),
-  services: z.string().max(15000).default(""),
-  pricing: z.string().max(10000).default(""),
-  faq: z.string().max(15000).default(""),
-  contact: z.string().max(5000).default(""),
-  policies: z.string().max(10000).default(""),
-  behavior: z.string().max(15000).default("")
-});
-app.get("/api/admin/bot-knowledge", requireAdmin, async (_req, res) => {
-  try {
-    const result = await query<{ sections: Record<string, string>; updated_at: string }>(
-      "SELECT sections, updated_at FROM owner_bot_knowledge WHERE id=1 LIMIT 1"
-    );
-    res.json(result.rows[0] || { sections: {}, updated_at: null });
-  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
-});
-app.put("/api/admin/bot-knowledge", requireAdmin, async (req, res) => {
-  const parsed = ownerKnowledgeSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  try {
-    const result = await query(
-      `INSERT INTO owner_bot_knowledge (id, sections, updated_at) VALUES (1, $1::jsonb, NOW())
-       ON CONFLICT (id) DO UPDATE SET sections=EXCLUDED.sections, updated_at=NOW()
-       RETURNING sections, updated_at`, [JSON.stringify(parsed.data)]
-    );
-    res.json(result.rows[0]);
-  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo guardar la información." }); }
-});
-
 app.get("/api/admin/businesses", requireAdmin, async (_req, res) => {
   try { res.json(await listBusinesses()); } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
 });
@@ -242,6 +212,27 @@ app.patch("/api/admin/businesses/:slug/active", requireAdmin, async (req, res) =
     res.json(r.rows[0]);
   } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
 });
+const ownerKnowledgeSchema = z.object({
+  company_info: z.string().max(20000).default(""), services: z.string().max(30000).default(""),
+  prices: z.string().max(20000).default(""), faq: z.string().max(30000).default(""),
+  contact_hours: z.string().max(12000).default(""), policies: z.string().max(20000).default(""),
+  instructions: z.string().max(30000).default("")
+});
+app.get("/api/admin/owner-knowledge", requireAdmin, async (_req, res) => {
+  try {
+    const result = await query("SELECT content FROM owner_bot_knowledge WHERE owner_key='calcetinfixs' LIMIT 1");
+    res.json(result.rows[0]?.content || {});
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo cargar la información." }); }
+});
+app.put("/api/admin/owner-knowledge", requireAdmin, async (req, res) => {
+  const parsed = ownerKnowledgeSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  try {
+    const result = await query(`INSERT INTO owner_bot_knowledge (owner_key, content, updated_at) VALUES ('calcetinfixs', $1::jsonb, NOW()) ON CONFLICT (owner_key) DO UPDATE SET content=EXCLUDED.content, updated_at=NOW() RETURNING content, updated_at`, [JSON.stringify(parsed.data)]);
+    res.json({ ok: true, ...result.rows[0] });
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo guardar la información." }); }
+});
+
 app.get("/api/admin/conversations", requireAdmin, async (_req, res) => {
   try {
     const r = await query(`SELECT c.id,c.customer_id,c.channel,c.messages,c.human_handoff,c.updated_at,b.name AS business_name,b.slug AS business_slug,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id ORDER BY c.updated_at DESC LIMIT 200`);
