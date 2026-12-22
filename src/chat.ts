@@ -2,6 +2,7 @@ import { query } from "./db";
 import { getBusinessBySlug } from "./businesses";
 import { answer, classifyCommercialIntent } from "./assistant";
 import { ChatMessage } from "./types";
+import { splitIntoShortMessages } from "./message-format";
 
 function normalize(text: string): string {
   return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
@@ -49,7 +50,7 @@ function customerDeclinedHandoff(text: string) {
 }
 
 function splitAssistantMessages(reply: string): string[] {
-  return reply.split(/\n\s*\n/).map(part => part.trim()).filter(Boolean).slice(0, 3);
+  return splitIntoShortMessages(reply);
 }
 
 export async function chat(slug: string, customerId: string, text: string, channel: "web" | "whatsapp" = "web") {
@@ -68,27 +69,29 @@ export async function chat(slug: string, customerId: string, text: string, chann
   if (!handoff && assistantOfferedHandoff(old) && customerAcceptedHandoff(text)) {
     await registerLead(business.id, customerId, `El cliente aceptó la derivación a atención humana. Mensaje: ${text}`);
     const confirmation = "Gracias. Tu consulta quedó registrada y derivada correctamente al equipo de atención humana.";
-    const updated = [...old, { role: "user" as const, content: text }, { role: "assistant" as const, content: confirmation }].slice(-24);
+    const confirmationParts = splitIntoShortMessages(confirmation);
+    const updated = [...old, { role: "user" as const, content: text }, ...confirmationParts.map(content => ({ role: "assistant" as const, content }))].slice(-24);
     await query(
       `INSERT INTO conversations (business_id, customer_id, channel, messages, human_handoff)
        VALUES ($1,$2,$3,$4::jsonb,TRUE)
        ON CONFLICT (business_id,channel,customer_id) DO UPDATE SET messages=EXCLUDED.messages,human_handoff=TRUE,updated_at=NOW()`,
       [business.id, customerId, channel, JSON.stringify(updated)]
     );
-    return { reply: confirmation, handoff: true };
+    return { reply: confirmationParts.join("\n\n"), replies: confirmationParts, handoff: true };
   }
 
   // Una negativa no activa la derivación; la IA puede continuar sin insistir.
   if (!handoff && assistantOfferedHandoff(old) && customerDeclinedHandoff(text)) {
     const reply = "No hay problema. Podemos seguir conversando por acá; si más adelante querés hablar con el equipo, solo avisame.";
-    const updated = [...old, { role: "user" as const, content: text }, { role: "assistant" as const, content: reply }].slice(-24);
+    const replyParts = splitIntoShortMessages(reply);
+    const updated = [...old, { role: "user" as const, content: text }, ...replyParts.map(content => ({ role: "assistant" as const, content }))].slice(-24);
     await query(
       `INSERT INTO conversations (business_id,customer_id,channel,messages)
        VALUES ($1,$2,$3,$4::jsonb)
        ON CONFLICT (business_id,channel,customer_id) DO UPDATE SET messages=EXCLUDED.messages,updated_at=NOW()`,
       [business.id, customerId, channel, JSON.stringify(updated)]
     );
-    return { reply, handoff: false };
+    return { reply: replyParts.join("\n\n"), replies: replyParts, handoff: false };
   }
 
   // La IA clasifica señales comerciales antes de separar el flujo IA/asesor.
@@ -112,14 +115,15 @@ export async function chat(slug: string, customerId: string, text: string, chann
   if (requestsHuman(text)) {
     await registerLead(business.id, customerId, `El cliente solicitó atención humana. Mensaje: ${text}`);
     const confirmation = "Claro. Tu solicitud quedó derivada a atención humana.";
-    const updated = [...old, { role: "user" as const, content: text }, { role: "assistant" as const, content: confirmation }].slice(-24);
+    const confirmationParts = splitIntoShortMessages(confirmation);
+    const updated = [...old, { role: "user" as const, content: text }, ...confirmationParts.map(content => ({ role: "assistant" as const, content }))].slice(-24);
     await query(
       `INSERT INTO conversations (business_id, customer_id, channel, messages, human_handoff)
        VALUES ($1,$2,$3,$4::jsonb,TRUE)
        ON CONFLICT (business_id,channel,customer_id) DO UPDATE SET messages=EXCLUDED.messages,human_handoff=TRUE,updated_at=NOW()`,
       [business.id, customerId, channel, JSON.stringify(updated)]
     );
-    return { reply: confirmation, handoff: true };
+    return { reply: confirmationParts.join("\n\n"), replies: confirmationParts, handoff: true };
   }
 
   const reply = await answer(business, old, text);

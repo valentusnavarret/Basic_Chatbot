@@ -6,6 +6,7 @@ import { query } from "./db";
 import { getBusinessByPhoneNumberId, listBusinesses, saveBusiness } from "./businesses";
 import { chat } from "./chat";
 import { extractWhatsAppMessages, sendWhatsAppText } from "./whatsapp";
+import { splitIntoShortMessages } from "./message-format";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -102,14 +103,29 @@ app.post("/webhook", async (req, res) => {
     const messages = extractWhatsAppMessages(req.body);
     for (const item of messages) {
       if (!item.message.id || item.message.type !== "text" || !item.message.text?.body) continue;
+      // Meta incluye la hora original del mensaje. No procesar eventos antiguos: evita
+      // que un webhook demorado genere una respuesta fuera de la ventana autorizada.
+      const inboundTimestamp = Number(item.message.timestamp) * 1000;
+      const inboundAge = Date.now() - inboundTimestamp;
+      const replyWindowMs = 5 * 60 * 1000;
+      if (!Number.isFinite(inboundTimestamp) || inboundTimestamp <= 0 || inboundAge > replyWindowMs || inboundAge < -60_000) {
+        console.warn("Mensaje de WhatsApp ignorado: fuera de la ventana de respuesta de 5 minutos.");
+        continue;
+      }
       const business = await getBusinessByPhoneNumberId(item.phoneNumberId);
       if (!business) { console.warn("No hay negocio configurado para phone_number_id", item.phoneNumberId); continue; }
       const inserted = await query("INSERT INTO webhook_messages(message_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING message_id", [item.message.id]);
       if (!inserted.rowCount) continue;
       try {
         const result = await chat(business.slug, item.message.from, item.message.text.body, "whatsapp");
-        const outgoingMessages = result.replies || (result.reply ? [result.reply] : []);
+        const outgoingMessages = splitIntoShortMessages((result.replies || [result.reply || ""]).join("\n\n"));
         for (const outgoingMessage of outgoingMessages) {
+          // Comprobar de nuevo justo antes de cada envío: una generación lenta nunca
+          // puede responder cuando ya vencieron los 5 minutos desde el mensaje entrante.
+          if (Date.now() - inboundTimestamp > replyWindowMs) {
+            console.warn("Respuesta automática cancelada: venció la ventana de 5 minutos.");
+            break;
+          }
           if (outgoingMessage.trim()) await sendWhatsAppText(item.phoneNumberId, item.message.from, outgoingMessage);
         }
       } catch (processingError) {

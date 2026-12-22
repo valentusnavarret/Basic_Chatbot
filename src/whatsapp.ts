@@ -1,6 +1,6 @@
 import { config } from "./config";
 
-type MetaMessage = { from: string; id: string; type: string; text?: { body?: string } };
+type MetaMessage = { from: string; id: string; timestamp?: string; type: string; text?: { body?: string } };
 type MetaChange = { value?: { metadata?: { phone_number_id?: string }; messages?: MetaMessage[] } };
 
 export async function sendWhatsAppText(phoneNumberId: string, to: string, body: string) {
