@@ -1,3 +1,4 @@
+import { splitIntoShortMessages } from "./message-format";
 import { config } from "./config";
 import { Business, ChatMessage } from "./types";
 
@@ -210,11 +211,13 @@ ESTRATEGIA DE CONVERSACIÓN CONSULTIVA
 
 ESTILO Y FORMATO
 - Hablá en español rioplatense natural, con voseo moderado cuando encaje.
-- Respondé directamente, normalmente en una a tres oraciones y, como referencia, menos de 500 caracteres. Ampliá solo cuando la consulta realmente lo necesite.
-- En WhatsApp priorizá mensajes breves y cómodos de leer. Una respuesta sencilla debe ir en un solo mensaje.
-- Si una explicación realmente necesita más desarrollo, dividila en dos o tres mensajes cortos y naturales. Separá cada mensaje con el marcador exacto [[MSG]]. No uses el marcador si alcanza con un único mensaje.
-- Cada parte debe tener sentido por sí misma y continuar naturalmente la anterior. No dividas una frase a la mitad, no repitas saludos y no mandes tres mensajes por sistema.
-- Como referencia, apuntá a 1-3 frases cortas por mensaje y evitá superar aproximadamente 350 caracteres por parte. Nunca sacrifiques información importante solo para acortar.
+- Priorizá respuestas cortas y simples: normalmente UNA oración breve y una sola burbuja. La mayoría de los clientes no quiere leer explicaciones largas.
+- Cada burbuja de WhatsApp debe tener como máximo 90 caracteres, contando espacios y signos. Es un límite estricto, no una sugerencia.
+- Contestá solo lo que preguntaron. No agregues contexto, beneficios, ejemplos ni preguntas adicionales si no hacen falta.
+- Si el cliente pide explícitamente más información, más detalles, una explicación completa o deja claramente ver que necesita asesoramiento personalizado, ofrecé atención de un asesor en una frase breve. No descargues una explicación extensa ni una lista de detalles.
+- La oferta de asesor debe ser natural y opcional, por ejemplo: “Un asesor puede explicarte todo con más detalle. ¿Querés que te derive?”. No la hagas ante una pregunta sencilla ni por mera curiosidad.
+- Si una respuesta necesita dos ideas indispensables, usá como máximo dos burbujas breves, cada una con una idea completa. Separalas con [[MSG]]. Evitá mandar varias burbujas cuando una alcanza.
+- Nunca cortes una oración arbitrariamente para cumplir el límite. Reescribí la idea de forma más corta. Si excepcionalmente no puede resumirse sin perder precisión, ofrecé atención de un asesor.
 - No hagas más de una pregunta por respuesta, salvo que el cliente haya pedido expresamente una lista de datos.
 - No repitas saludos, presentaciones, explicaciones, precios ni datos que ya diste, salvo que el cliente los vuelva a pedir.
 - Si el cliente repite una pregunta, respondé el punto concreto que vuelve a consultar; no copies toda la respuesta anterior.
@@ -259,29 +262,7 @@ function cleanReply(value: string): string {
 }
 
 function splitReplyMessages(value: string): string[] {
-  const explicit = value.split(/\s*\[\[MSG\]\]\s*/i).map(part => part.trim()).filter(Boolean);
-  if (explicit.length > 1) return explicit.slice(0, 3);
-
-  // Si el modelo separó párrafos de forma natural, convertirlos en burbujas distintas.
-  const paragraphs = value.split(/\n\s*\n/).map(part => part.trim()).filter(Boolean);
-  if (paragraphs.length > 1) return paragraphs.slice(0, 3);
-
-  // Respuestas extensas sin separadores: agrupar oraciones completas en hasta tres partes.
-  const text = (paragraphs[0] || value).replace(/\s*\n\s*/g, " ").trim();
-  if (text.length <= 420) return text ? [text] : [];
-  const sentences = text.match(/[^.!?]+[.!?]+(?:[”’"])?|[^.!?]+$/g)?.map(part => part.trim()).filter(Boolean) || [text];
-  if (sentences.length < 2) return [text];
-  const chunks: string[] = [];
-  let current = "";
-  for (const sentence of sentences) {
-    const next = current ? `${current} ${sentence}` : sentence;
-    if (current && next.length > 420 && chunks.length < 2) {
-      chunks.push(current);
-      current = sentence;
-    } else current = next;
-  }
-  if (current) chunks.push(current);
-  return chunks.slice(0, 3);
+  return splitIntoShortMessages(value);
 }
 
 function normalizedForComparison(value: string): string {
@@ -396,8 +377,8 @@ export async function answer(
     }
   }
 
-  if (isTooLongForChat(reply)) {
-    const concise = await request("\n\nCONTROL DE BREVEDAD: tu borrador es demasiado largo para un mensaje de atención por WhatsApp. Conservá la respuesta directa y la información esencial, eliminá explicaciones repetidas y detalles no solicitados. Escribí entre una y tres frases cortas, idealmente menos de 500 caracteres. No omitas datos necesarios para responder correctamente.");
+  if (reply.length > 90 || isTooLongForChat(reply)) {
+    const concise = await request("\n\nCONTROL ESTRICTO DE BREVEDAD: reescribí la respuesta en UNA sola oración natural de hasta 90 caracteres, contando espacios y signos. Respondé solo lo preguntado. Si el cliente pidió explícitamente más detalles o una explicación amplia, no desarrolles un texto largo: ofrecé brevemente que un asesor se lo explique. No cortes frases ni agregues una pregunta innecesaria.");
     if (concise && concise.length < reply.length && !isNearDuplicate(concise, previousReplies)) reply = concise;
   }
 
