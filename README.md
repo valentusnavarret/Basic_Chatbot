@@ -1,11 +1,11 @@
 # Basic Chatbot — CalcetinFixs
 
-MVP multiempresa de asistentes virtuales con Groq, PostgreSQL/Supabase, demo web, panel administrativo y conexión opcional con WhatsApp Cloud API.
+MVP multiempresa de asistentes virtuales con Claude (Anthropic) como proveedor principal y Groq como respaldo, PostgreSQL/Supabase, demo web, panel administrativo y conexión opcional con WhatsApp Cloud API.
 
 ## Requisitos
 - Node.js 20+ (recomendado 22).
 - PostgreSQL/Supabase.
-- Cuenta y API key de Groq.
+- Cuenta y API key de Anthropic para Claude. Groq es opcional como respaldo.
 - Para WhatsApp: Meta Business, WhatsApp Cloud API, número habilitado, token de acceso y App Secret.
 
 ## Variables de entorno
@@ -14,6 +14,8 @@ Configurar en `.env` local y en Render:
 ```env
 PORT=3000
 DATABASE_URL=postgresql://...
+ANTHROPIC_API_KEY=...
+ANTHROPIC_MODEL=claude-sonnet-5-5
 GROQ_API_KEY=...
 GROQ_MODEL=openai/gpt-oss-120b
 ADMIN_USERNAME=admin
@@ -38,6 +40,14 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
 Nunca subir `.env` al repositorio ni compartir secretos.
+
+
+## Proveedor de IA: Anthropic Claude
+- Claude se utiliza como proveedor principal cuando `ANTHROPIC_API_KEY` está configurada.
+- Modelo predeterminado: `claude-sonnet-5-5`; se puede cambiar con `ANTHROPIC_MODEL`.
+- La integración utiliza la API HTTPS oficial de Anthropic mediante `fetch` de Node.js; no requiere agregar un SDK adicional.
+- Groq se conserva como respaldo de compatibilidad si no está configurada la clave de Anthropic. Si Anthropic está configurado, las solicitudes van a Claude.
+- Configurar `ANTHROPIC_API_KEY` y, opcionalmente, `ANTHROPIC_MODEL` tanto en el `.env` local como en Environment de Render. Nunca subir claves al repositorio.
 
 ## Base de datos
 1. Ejecutar `sql/001_init.sql` en Supabase si es una base nueva.

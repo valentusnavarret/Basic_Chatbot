@@ -10,6 +10,8 @@ function required(name: string): string {
 export const config = {
   port: Number(process.env.PORT || 3000),
   databaseUrl: process.env.DATABASE_URL || "",
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY || "",
+  anthropicModel: process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5",
   groqKey: process.env.GROQ_API_KEY || "",
   groqModel: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
   adminUsername: process.env.ADMIN_USERNAME || "",
@@ -26,5 +28,5 @@ export function assertProductionConfig() {
   required("ADMIN_USERNAME");
   required("ADMIN_PASSWORD_HASH");
   required("ADMIN_SESSION_SECRET");
-  if (!config.groqKey) console.warn("GROQ_API_KEY no configurada: el chat IA no responderá.");
+  if (!config.anthropicApiKey && !config.groqKey) console.warn("No hay proveedor IA configurado: configurar ANTHROPIC_API_KEY.");
 }
