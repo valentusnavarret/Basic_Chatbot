@@ -25,7 +25,6 @@ function setView(view) {
   $("page-title").textContent = titles[view] || "Administración";
   $("sidebar").classList.remove("open");
   if (view === "conversations") renderConversationList();
-  if (view === "knowledge") loadKnowledge().catch(error => { $("knowledge-feedback").textContent = error.message; });
 }
 function conversationRow(c, selected = false) {
   const channel = c.channel === "whatsapp" ? "WhatsApp" : "Web";
@@ -87,21 +86,26 @@ function renderBusinesses() {
   $("business-count").textContent = businessCache.length;
   $("business-list").innerHTML = businessCache.length ? `<table><thead><tr><th>Empresa</th><th>Identificador</th><th>Estado</th><th>WhatsApp ID</th><th>Acciones</th></tr></thead><tbody>${businessCache.map(b => `<tr><td>${escapeHtml(b.name)}</td><td>${escapeHtml(b.slug)}</td><td><span class="${b.active ? "state-tag" : "state-tag human"}">${b.active ? "Activa" : "Inactiva"}</span></td><td>${escapeHtml(b.phone_number_id || "—")}</td><td><button class="btn ghost" data-edit-business="${escapeHtml(b.slug)}">Editar</button> <button class="btn ghost" data-toggle-business="${escapeHtml(b.slug)}" data-active="${b.active}">${b.active ? "Desactivar" : "Activar"}</button></td></tr>`).join("")}</tbody></table>` : `<div class="empty-note">Todavía no hay empresas registradas.</div>`;
 }
+const knowledgeFields = ["company","services","prices","faq","contact","policies","instructions"];
 async function loadKnowledge() {
-  const knowledge = await api("/api/admin/owner-knowledge");
-  const form = $("knowledge-form");
-  for (const key of ["company_info","services","prices","faq","contact_hours","policies","instructions"]) {
-    const field = form.elements.namedItem(key);
-    if (field) field.value = knowledge[key] || "";
-  }
+  const data = await api("/api/admin/owner-knowledge");
+  for (const key of knowledgeFields) { const field = document.querySelector(`[name="${key}"]`); if (field) field.value = data[key] || ""; }
+  const updated = $("knowledge-updated"); if (updated) updated.textContent = data.updated_at ? `Última actualización: ${new Date(data.updated_at).toLocaleString("es-AR")}` : "Todavía no guardaste información.";
 }
+$("knowledge-form")?.addEventListener("submit", async event => {
+  event.preventDefault(); const form = event.currentTarget; const button = form.querySelector('button[type="submit"]');
+  const data = Object.fromEntries(new FormData(form).entries()); button.disabled = true; button.textContent = "Guardando…";
+  try { const saved = await api("/api/admin/owner-knowledge", {method:"PUT", body:JSON.stringify(data)}); $("knowledge-feedback").textContent = "Información guardada. Se aplicará a las próximas respuestas de CalcetinFixs."; $("knowledge-updated").textContent = `Última actualización: ${new Date(saved.updated_at).toLocaleString("es-AR")}`; }
+  catch (error) { $("knowledge-feedback").textContent = error.message; }
+  finally { button.disabled = false; button.textContent = "Guardar información"; }
+});
 
 async function loadData(quiet = false) {
   if (!quiet) $("global-error").textContent = "";
   try {
     const [businesses, conversations, leads] = await Promise.all([api("/api/admin/businesses"),api("/api/admin/conversations"),api("/api/admin/leads")]);
     businessCache = businesses; conversationCache = conversations; leadCache = leads;
-    renderBusinesses(); renderConversations(); renderLeads();
+    renderBusinesses(); renderConversations(); renderLeads(); if (activeView === "knowledge") await loadKnowledge();
   } catch (error) {
     if (/Sesión|No autorizado/i.test(error.message)) showLogin(); else if (!quiet) $("global-error").textContent = error.message;
   }
@@ -109,7 +113,7 @@ async function loadData(quiet = false) {
 
 document.addEventListener("click", async event => {
   const viewButton = event.target.closest("[data-view]");
-  if (viewButton) { setView(viewButton.dataset.view); return; }
+  if (viewButton) { setView(viewButton.dataset.view); if (viewButton.dataset.view === "knowledge") loadKnowledge().catch(e => $("knowledge-feedback").textContent = e.message); return; }
   const button = event.target.closest("button"); if (!button) return;
   try {
     if (button.dataset.openConversation) { selectedConversationId = button.dataset.openConversation; setView("conversations"); renderConversationList(); renderSelectedConversation(); }
@@ -126,16 +130,12 @@ document.addEventListener("click", async event => {
 });
 
 $("login-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const loginForm = event.currentTarget;
-  const formData = new FormData(loginForm);
-  const button = loginForm.querySelector('button[type="submit"]');
+  event.preventDefault(); const form = new FormData(event.currentTarget); const button = event.currentTarget.querySelector('button[type="submit"]');
   $("login-error").textContent = ""; button.disabled = true; button.textContent = "Ingresando…";
-  try {
-    await api("/api/admin/login",{method:"POST",body:JSON.stringify({username:formData.get("username"),password:formData.get("password")})});
-    loginForm.reset(); showDashboard(); await loadData();
-  } catch(error) { $("login-error").textContent = error.message; }
-  finally { if (button.isConnected) { button.disabled = false; button.textContent = "Ingresar al panel"; } }
+  const loginForm = event.currentTarget;
+  try { await api("/api/admin/login",{method:"POST",body:JSON.stringify({username:form.get("username"),password:form.get("password")})}); loginForm.reset(); showDashboard(); await loadData(); }
+  catch(error) { $("login-error").textContent = error.message; }
+  finally { button.disabled = false; button.textContent = "Ingresar al panel"; }
 });
 $("logout").addEventListener("click",async()=>{await api("/api/admin/logout",{method:"POST"}).catch(()=>{});showLogin();});
 $("refresh").addEventListener("click",()=>loadData());
@@ -149,19 +149,5 @@ $("business-form").addEventListener("submit",async event=>{
   catch(error) { $("business-feedback").textContent=error.message; }
   finally {button.disabled=false;button.textContent="Guardar empresa";}
 });
-$("knowledge-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const button = form.querySelector('button[type="submit"]');
-  const data = Object.fromEntries(new FormData(form).entries());
-  button.disabled = true; button.textContent = "Guardando…";
-  $("knowledge-feedback").textContent = "";
-  try {
-    await api("/api/admin/owner-knowledge", { method: "PUT", body: JSON.stringify(data) });
-    $("knowledge-feedback").textContent = "Información guardada correctamente.";
-  } catch (error) { $("knowledge-feedback").textContent = error.message; }
-  finally { if (button.isConnected) { button.disabled = false; button.textContent = "Guardar información"; } }
-});
-
 api("/api/admin/me").then(()=>{showDashboard();return loadData();}).catch(showLogin);
 window.setInterval(()=>{if(!dashboard.classList.contains("hidden")&&!document.hidden)loadData(true);},5000);
