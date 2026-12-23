@@ -5,7 +5,7 @@ import { config, assertProductionConfig } from "./config";
 import { query } from "./db";
 import { getBusinessByPhoneNumberId, listBusinesses, saveBusiness } from "./businesses";
 import { chat } from "./chat";
-import { extractWhatsAppMessages, sendWhatsAppText } from "./whatsapp";
+import { extractWhatsAppMessages, sendWhatsAppButtons, sendWhatsAppText } from "./whatsapp";
 import { splitIntoShortMessages } from "./message-format";
 
 const app = express();
@@ -143,16 +143,23 @@ async function processWhatsAppBatch(batch: PendingWhatsAppBatch) {
     const combinedText = batch.messages.map(message => message.text.trim()).filter(Boolean).join("\n");
     if (!combinedText) return;
     const result = await chat(batch.businessSlug, batch.customerId, combinedText, "whatsapp");
-    const outgoingMessages = result.replies?.length
-      ? result.replies
-      : splitIntoShortMessages(result.reply || "");
-    for (const outgoingMessage of outgoingMessages) {
-      // El último mensaje entrante renueva la autorización; se verifica antes de cada envío.
-      if (Date.now() - latestTimestamp > replyWindowMs) {
-        console.warn("Respuesta automática cancelada: venció la ventana de 5 minutos.");
-        break;
+    const buttons = (result as typeof result & { interactiveButtons?: Array<{ id: string; title: string }> }).interactiveButtons;
+    if (buttons?.length) {
+      // Un único mensaje interactivo contiene la presentación/respuesta y sus botones.
+      if (Date.now() - latestTimestamp <= replyWindowMs) {
+        await sendWhatsAppButtons(batch.phoneNumberId, batch.customerId, result.reply || "Elegí una opción:", buttons);
       }
-      if (outgoingMessage.trim()) await sendWhatsAppText(batch.phoneNumberId, batch.customerId, outgoingMessage);
+    } else {
+      const outgoingMessages = result.replies?.length
+        ? result.replies
+        : splitIntoShortMessages(result.reply || "");
+      for (const outgoingMessage of outgoingMessages) {
+        if (Date.now() - latestTimestamp > replyWindowMs) {
+          console.warn("Respuesta automática cancelada: venció la ventana de 5 minutos.");
+          break;
+        }
+        if (outgoingMessage.trim()) await sendWhatsAppText(batch.phoneNumberId, batch.customerId, outgoingMessage);
+      }
     }
   } catch (processingError) {
     // Permite que Meta reintente si el lote falló antes de completar su procesamiento.
@@ -166,7 +173,10 @@ app.post("/webhook", async (req, res) => {
   try {
     const messages = extractWhatsAppMessages(req.body);
     for (const item of messages) {
-      if (!item.message.id || item.message.type !== "text" || !item.message.text?.body) continue;
+      if (!item.message.id) continue;
+      const interactiveId = item.message.interactive?.button_reply?.id || item.message.interactive?.list_reply?.id;
+      const inboundText = item.message.type === "text" ? item.message.text?.body : interactiveId;
+      if (!inboundText) continue;
       const inboundTimestamp = Number(item.message.timestamp) * 1000;
       const inboundAge = Date.now() - inboundTimestamp;
       const replyWindowMs = 5 * 60 * 1000;
@@ -183,14 +193,14 @@ app.post("/webhook", async (req, res) => {
       const existing = pendingWhatsAppBatches.get(key);
       if (existing) {
         clearTimeout(existing.timer);
-        existing.messages.push({ id: item.message.id, text: item.message.text.body, timestamp: inboundTimestamp });
+        existing.messages.push({ id: item.message.id, text: inboundText, timestamp: inboundTimestamp });
         scheduleWhatsAppBatch(key, existing);
       } else {
         const batch: PendingWhatsAppBatch = {
           phoneNumberId: item.phoneNumberId,
           customerId: item.message.from,
           businessSlug: business.slug,
-          messages: [{ id: item.message.id, text: item.message.text.body, timestamp: inboundTimestamp }],
+          messages: [{ id: item.message.id, text: inboundText, timestamp: inboundTimestamp }],
           timer: setTimeout(() => undefined, 0),
           startedAt: Date.now()
         };

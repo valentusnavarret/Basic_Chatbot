@@ -53,6 +53,34 @@ function splitAssistantMessages(reply: string): string[] {
   return splitIntoShortMessages(reply);
 }
 
+const DEMO_MENU = [
+  { id: "demo_services", title: "Ver servicios" },
+  { id: "demo_prices", title: "Consultar precios" },
+  { id: "demo_advisor", title: "Hablar con asesor" }
+];
+const SERVICES_MENU = [
+  { id: "demo_what", title: "Qué es un chatbot" },
+  { id: "demo_benefits", title: "Beneficios" },
+  { id: "demo_home", title: "Menú principal" }
+];
+const PRICE_MENU = [
+  { id: "demo_advisor", title: "Hablar con asesor" },
+  { id: "demo_home", title: "Menú principal" }
+];
+
+function isDemoBusiness(b: { is_demo?: boolean; slug: string }) {
+  return b.is_demo === true || ["demo", "calcetinfixs"].includes(b.slug.toLowerCase());
+}
+function isGreeting(text: string) {
+  return /^(hola|holaa+|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey|que tal|como va|iniciar|menu|inicio)[!?. ]*$/i.test(normalize(text));
+}
+async function saveDemoTurn(businessId: string, customerId: string, channel: "web" | "whatsapp", old: ChatMessage[], text: string, reply: string, handoff = false) {
+  const updated = [...old, { role: "user" as const, content: text }, { role: "assistant" as const, content: reply }].slice(-24);
+  await query(`INSERT INTO conversations (business_id,customer_id,channel,messages,human_handoff) VALUES ($1,$2,$3,$4::jsonb,$5)
+    ON CONFLICT (business_id,channel,customer_id) DO UPDATE SET messages=EXCLUDED.messages,human_handoff=EXCLUDED.human_handoff,updated_at=NOW()`,
+    [businessId, customerId, channel, JSON.stringify(updated), handoff]);
+}
+
 export async function chat(slug: string, customerId: string, text: string, channel: "web" | "whatsapp" = "web") {
   const business = await getBusinessBySlug(slug);
   if (!business) throw new Error("No encontramos un negocio activo con ese identificador.");
@@ -63,6 +91,61 @@ export async function chat(slug: string, customerId: string, text: string, chann
   );
   const old = result.rows[0]?.messages || [];
   const handoff = result.rows[0]?.human_handoff || false;
+
+  // Negocio Demo funciona como menú interactivo determinista: no llama a Claude ni a otro modelo.
+  if (isDemoBusiness(business) && channel === "whatsapp") {
+    const rawCommand = text.trim();
+    const plain = normalize(rawCommand);
+    const command = rawCommand.startsWith("demo_") ? rawCommand :
+      /\b(precio|precios|cuanto|cuesta|sale|valor|costo|cobran)\b/.test(plain) ? "demo_prices" :
+      /\b(asesor|asesora|persona|equipo|contratar|contratacion|comprar|contacto)\b/.test(plain) ? "demo_advisor" :
+      /\b(servicio|servicios|ofrecen|ofrecen|productos)\b/.test(plain) ? "demo_services" :
+      /\b(beneficio|beneficios|ayudar|util|sirve)\b/.test(plain) ? "demo_benefits" :
+      /\b(chatbot|chat bot|que es)\b/.test(plain) ? "demo_what" : rawCommand;
+    const contact = business.human_contact?.trim() || "";
+    const menu = (reply: string, buttons = DEMO_MENU) => ({ reply, replies: [reply], handoff: false, interactiveButtons: buttons });
+    if (handoff) return { reply: "Esta conversación está derivada al equipo de atención humana.", replies: [], handoff: true };
+    if (isGreeting(command) || ["demo_home", "demo_back"].includes(command)) {
+      const reply = `¡Hola! Soy el asistente virtual de ${business.name}. Elegí qué te gustaría consultar y te voy guiando.`;
+      await saveDemoTurn(business.id, customerId, channel, old, command, reply);
+      return menu(reply);
+    }
+    if (command === "demo_services") {
+      const services = business.products_services?.trim();
+      const reply = services ? `Estos son nuestros servicios: ${services}. Si querés, también puedo explicarte qué es un chatbot y cómo puede ayudar a un negocio.` : "Ofrecemos soluciones de atención automatizada y chatbots para negocios. Puedo explicarte qué es un chatbot o sus beneficios.";
+      await saveDemoTurn(business.id, customerId, channel, old, command, reply);
+      return menu(reply, SERVICES_MENU);
+    }
+    if (command === "demo_what") {
+      const reply = "Un chatbot es un asistente virtual que conversa con tus clientes y responde consultas con la información de tu negocio. Puede ayudar a atender preguntas frecuentes y orientar a las personas, sin que tengas que responder cada mensaje manualmente.";
+      await saveDemoTurn(business.id, customerId, channel, old, command, reply);
+      return menu(reply, SERVICES_MENU);
+    }
+    if (command === "demo_benefits") {
+      const reply = "Puede ayudarte a mantener la atención inicial, responder consultas frecuentes y compartir información autorizada incluso cuando estás ocupado. La utilidad concreta depende de qué información y servicios quieras ofrecer.";
+      await saveDemoTurn(business.id, customerId, channel, old, command, reply);
+      return menu(reply, SERVICES_MENU);
+    }
+    if (command === "demo_prices") {
+      const price = business.prices?.trim();
+      const reply = price ? `Nuestros precios informados son: ${price}. Para conocer qué servicio se ajusta a lo que necesitás, podés hablar con un asesor.` : "Los precios todavía no están cargados en la información disponible. Podés consultar directamente con un asesor.";
+      await saveDemoTurn(business.id, customerId, channel, old, command, reply);
+      return menu(reply, PRICE_MENU);
+    }
+    if (command === "demo_advisor") {
+      if (!contact) {
+        const reply = "En este momento no tenemos un número de contacto configurado. Podés seguir consultándome por acá.";
+        await saveDemoTurn(business.id, customerId, channel, old, command, reply);
+        return { reply, replies: [reply], handoff: false };
+      }
+      const reply = `Para avanzar con la contratación o consultar tu caso, escribile directamente a nuestro equipo al ${contact}. Allí podés contarles qué servicio te interesa y cómo te gustaría utilizarlo. Esta conversación automática queda pausada.`;
+      await saveDemoTurn(business.id, customerId, channel, old, command, reply, true);
+      return { reply, replies: [reply], handoff: true };
+    }
+    const fallback = "Puedo orientarte desde este menú. Elegí si querés conocer nuestros servicios, consultar precios o hablar con un asesor.";
+    await saveDemoTurn(business.id, customerId, channel, old, rawCommand, fallback);
+    return menu(fallback);
+  }
 
   // La aceptación solo activa la derivación si el asistente había ofrecido explícitamente
   // registrar/derivar la consulta en el turno inmediatamente anterior.
