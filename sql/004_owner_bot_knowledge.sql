@@ -11,3 +11,13 @@ CREATE TABLE IF NOT EXISTS owner_bot_knowledge (
   instructions TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Compatibilidad con instalaciones donde la tabla ya existía parcialmente.
+ALTER TABLE owner_bot_knowledge ADD COLUMN IF NOT EXISTS company TEXT NOT NULL DEFAULT '';
+ALTER TABLE owner_bot_knowledge ADD COLUMN IF NOT EXISTS services TEXT NOT NULL DEFAULT '';
+ALTER TABLE owner_bot_knowledge ADD COLUMN IF NOT EXISTS prices TEXT NOT NULL DEFAULT '';
+ALTER TABLE owner_bot_knowledge ADD COLUMN IF NOT EXISTS faq TEXT NOT NULL DEFAULT '';
+ALTER TABLE owner_bot_knowledge ADD COLUMN IF NOT EXISTS contact TEXT NOT NULL DEFAULT '';
+ALTER TABLE owner_bot_knowledge ADD COLUMN IF NOT EXISTS policies TEXT NOT NULL DEFAULT '';
+ALTER TABLE owner_bot_knowledge ADD COLUMN IF NOT EXISTS instructions TEXT NOT NULL DEFAULT '';
+ALTER TABLE owner_bot_knowledge ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();

@@ -110,8 +110,10 @@ type PendingWhatsAppBatch = {
 // Evita responder al primer fragmento mientras el cliente todavía está escribiendo.
 const pendingWhatsAppBatches = new Map<string, PendingWhatsAppBatch>();
 const activeWhatsAppProcessing = new Map<string, Promise<void>>();
-const WHATSAPP_DEBOUNCE_MS = 1800;
-const WHATSAPP_MAX_BATCH_WAIT_MS = 4500;
+// Espera a que el cliente termine de escribir mensajes seguidos. La espera se
+// reinicia con cada mensaje, con un límite para que el bot no quede esperando indefinidamente.
+const WHATSAPP_DEBOUNCE_MS = 5000;
+const WHATSAPP_MAX_BATCH_WAIT_MS = 10000;
 
 function scheduleWhatsAppBatch(key: string, batch: PendingWhatsAppBatch) {
   const elapsed = Date.now() - batch.startedAt;

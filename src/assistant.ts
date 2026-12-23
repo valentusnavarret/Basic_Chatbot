@@ -298,7 +298,11 @@ function cleanReply(value: string): string {
 }
 
 function splitReplyMessages(value: string): string[] {
-  return splitIntoShortMessages(value);
+  const parts = splitIntoShortMessages(value);
+  if (parts.length <= 2) return parts;
+  // WhatsApp no debe convertirse en una ráfaga de burbujas: máximo dos mensajes
+  // por turno. Se conservan las oraciones completas, agrupando el resto en el segundo.
+  return [parts[0], parts.slice(1).join(" ")];
 }
 
 function normalizedForComparison(value: string): string {
@@ -358,7 +362,7 @@ function removeUnconfirmedHandoffClaims(reply: string): string {
 function isTooLongForChat(reply: string): boolean {
   // Permite explicaciones más extensas cuando son necesarias, pero detecta respuestas
   // desproporcionadas para una intervención normal de WhatsApp.
-  return reply.trim().length > 700 || reply.split(/\n\s*\n/).length > 3;
+  return reply.trim().length > 420 || reply.split(/\n\s*\n/).length > 1;
 }
 
 export async function answer(
@@ -406,10 +410,10 @@ export async function answer(
       content: message.content
     }));
     const content = await callModel(
-      buildInstructions(business, history, userText) + ownerKnowledge + (isDemo ? "\n\nCONTROL DE ALCANCE: respondé solo sobre CalcetinFixs, Basic Chatbot, los productos y servicios cargados en la configuración y necesidades comerciales relacionadas. Si el último mensaje es ajeno, no respondas su contenido. Si el cliente cuenta su rubro, conectalo con uno o dos ejemplos específicos y prudentes.\nFORMATO Y VENTA CONSULTIVA: redactá una respuesta completa, clara y conversacional. Usá [[MSG]] para separar ideas que merezcan burbujas independientes. Como referencia, cada burbuja puede tener 120–220 caracteres, sin límite rígido cuando la claridad requiera más. Evitá bloques extensos y también mensajes telegráficos. Primero respondé lo que preguntó; después, si suma valor, explicá una oportunidad concreta y cerrá con una sola pregunta natural. No fuerces una venta ni repitas el mismo argumento." : "") + extraInstruction,
+      buildInstructions(business, history, userText) + ownerKnowledge + (isDemo ? "\n\nCONTROL DE ALCANCE: respondé solo sobre CalcetinFixs, Basic Chatbot, los productos y servicios cargados en la configuración y necesidades comerciales relacionadas. Si el último mensaje es ajeno, no respondas su contenido. Si el cliente cuenta su rubro, conectalo con uno o dos ejemplos específicos y prudentes.\nFORMATO Y VENTA CONSULTIVA: respondé como un asesor comercial profesional, cercano y natural, en español rioplatense con voseo moderado. Usá normalmente UN SOLO mensaje, de 1 a 3 oraciones y alrededor de 40 palabras. No uses listas, títulos ni párrafos separados. Si el cliente pide más detalle, ampliá solo lo necesario, sin abrumarlo. Contestá primero todo lo que preguntó, incluso si envió varias ideas juntas. Después conectá como máximo UN beneficio concreto con su situación. Hacé como máximo UNA pregunta sencilla y solo cuando ayude genuinamente a comprender la necesidad o avanzar; no cierres cada respuesta con una pregunta. No repitas datos, beneficios, ejemplos ni preguntas ya tratados. Si el cliente describe su rubro, usá un ejemplo relevante y prudente, no una lista de problemas supuestos. Si duda, aclarale el punto con información autorizada, sin insistir. Si no le interesa, respetalo y despedite con amabilidad. No uses más de un emoji y solo si encaja. No inventes nombre, rubro, problemas, stock, canales, precios, capacidades, urgencias ni circunstancias. No presentes como disponible algo que no esté confirmado en la configuración. La persuasión debe mostrar una oportunidad real, nunca crear una necesidad falsa ni manipular. No uses [[MSG]] salvo que una respuesta excepcionalmente larga necesite dos burbujas; nunca más de dos. Priorizá claridad, calidez y economía de tokens: cada oración debe aportar algo nuevo." : "") + extraInstruction,
       messages,
-      1600,
-      0.45
+      520,
+      0.35
     );
     return cleanReply(content);
   };
