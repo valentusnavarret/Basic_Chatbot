@@ -10,7 +10,7 @@ export async function getBusinessByPhoneNumberId(phoneId: string) {
   return r.rows[0] || null;
 }
 export async function listBusinesses() {
-  const r = await query<Business>("SELECT * FROM businesses ORDER BY created_at DESC");
+  const r = await query<Business>("SELECT * FROM businesses WHERE COALESCE(is_demo,FALSE)=FALSE ORDER BY created_at DESC");
   return r.rows;
 }
 export async function saveBusiness(input: Record<string, unknown>) {

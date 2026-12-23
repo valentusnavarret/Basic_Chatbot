@@ -121,3 +121,8 @@ Build Command: `npm install && npm run build`
 Start Command: `npm start`
 Health Check Path: `/health`
 Agregar todas las variables anteriores en Render Environment. No configurar `PORT` manualmente si Render ya lo proporciona.
+
+
+## Migración 005 — separación de Negocio Demo
+
+Antes de desplegar esta versión, ejecutar `sql/005_demo_business_separation.sql` en la base PostgreSQL. Esta migración marca el registro actual `demo`/`Negocio Demo` como configuración interna y lo excluye del listado de Empresas. Sus conversaciones y leads conservan el mismo `business_id`. La pestaña Configuración de Negocio Demo administra sus datos principales y su conocimiento adicional.

@@ -97,14 +97,74 @@ app.get("/webhook", (req, res) => {
   if (mode === "subscribe" && token === config.verifyToken) return res.status(200).send(challenge);
   return res.sendStatus(403);
 });
+type PendingWhatsAppBatch = {
+  phoneNumberId: string;
+  customerId: string;
+  businessSlug: string;
+  messages: Array<{ id: string; text: string; timestamp: number }>;
+  timer: ReturnType<typeof setTimeout>;
+  startedAt: number;
+};
+
+// Agrupa mensajes consecutivos del mismo cliente antes de consultar a Claude.
+// Evita responder al primer fragmento mientras el cliente todavía está escribiendo.
+const pendingWhatsAppBatches = new Map<string, PendingWhatsAppBatch>();
+const activeWhatsAppProcessing = new Map<string, Promise<void>>();
+const WHATSAPP_DEBOUNCE_MS = 1800;
+const WHATSAPP_MAX_BATCH_WAIT_MS = 4500;
+
+function scheduleWhatsAppBatch(key: string, batch: PendingWhatsAppBatch) {
+  const elapsed = Date.now() - batch.startedAt;
+  const delay = Math.max(0, Math.min(WHATSAPP_DEBOUNCE_MS, WHATSAPP_MAX_BATCH_WAIT_MS - elapsed));
+  batch.timer = setTimeout(() => {
+    if (pendingWhatsAppBatches.get(key) !== batch) return;
+    pendingWhatsAppBatches.delete(key);
+    const previous = activeWhatsAppProcessing.get(key) || Promise.resolve();
+    const current = previous.catch(() => undefined).then(() => processWhatsAppBatch(batch));
+    activeWhatsAppProcessing.set(key, current);
+    void current.finally(() => {
+      if (activeWhatsAppProcessing.get(key) === current) activeWhatsAppProcessing.delete(key);
+    });
+  }, delay);
+}
+
+async function processWhatsAppBatch(batch: PendingWhatsAppBatch) {
+  const latestTimestamp = Math.max(...batch.messages.map(message => message.timestamp));
+  const replyWindowMs = 5 * 60 * 1000;
+  const messageIds = batch.messages.map(message => message.id);
+  try {
+    if (Date.now() - latestTimestamp > replyWindowMs) {
+      console.warn("Lote de WhatsApp ignorado: venció la ventana de respuesta.");
+      return;
+    }
+    // El orden original se conserva y se presenta como un único turno del cliente.
+    const combinedText = batch.messages.map(message => message.text.trim()).filter(Boolean).join("\n");
+    if (!combinedText) return;
+    const result = await chat(batch.businessSlug, batch.customerId, combinedText, "whatsapp");
+    const outgoingMessages = result.replies?.length
+      ? result.replies
+      : splitIntoShortMessages(result.reply || "");
+    for (const outgoingMessage of outgoingMessages) {
+      // El último mensaje entrante renueva la autorización; se verifica antes de cada envío.
+      if (Date.now() - latestTimestamp > replyWindowMs) {
+        console.warn("Respuesta automática cancelada: venció la ventana de 5 minutos.");
+        break;
+      }
+      if (outgoingMessage.trim()) await sendWhatsAppText(batch.phoneNumberId, batch.customerId, outgoingMessage);
+    }
+  } catch (processingError) {
+    // Permite que Meta reintente si el lote falló antes de completar su procesamiento.
+    await query("DELETE FROM webhook_messages WHERE message_id = ANY($1::text[])", [messageIds]);
+    console.error("Error procesando lote de WhatsApp:", processingError);
+  }
+}
+
 app.post("/webhook", async (req, res) => {
   if (!webhookSignatureValid(req)) return res.status(401).send("Firma de Meta inválida o META_APP_SECRET no configurado.");
   try {
     const messages = extractWhatsAppMessages(req.body);
     for (const item of messages) {
       if (!item.message.id || item.message.type !== "text" || !item.message.text?.body) continue;
-      // Meta incluye la hora original del mensaje. No procesar eventos antiguos: evita
-      // que un webhook demorado genere una respuesta fuera de la ventana autorizada.
       const inboundTimestamp = Number(item.message.timestamp) * 1000;
       const inboundAge = Date.now() - inboundTimestamp;
       const replyWindowMs = 5 * 60 * 1000;
@@ -116,27 +176,31 @@ app.post("/webhook", async (req, res) => {
       if (!business) { console.warn("No hay negocio configurado para phone_number_id", item.phoneNumberId); continue; }
       const inserted = await query("INSERT INTO webhook_messages(message_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING message_id", [item.message.id]);
       if (!inserted.rowCount) continue;
-      try {
-        const result = await chat(business.slug, item.message.from, item.message.text.body, "whatsapp");
-        const outgoingMessages = splitIntoShortMessages((result.replies || [result.reply || ""]).join("\n\n"));
-        for (const outgoingMessage of outgoingMessages) {
-          // Comprobar de nuevo justo antes de cada envío: una generación lenta nunca
-          // puede responder cuando ya vencieron los 5 minutos desde el mensaje entrante.
-          if (Date.now() - inboundTimestamp > replyWindowMs) {
-            console.warn("Respuesta automática cancelada: venció la ventana de 5 minutos.");
-            break;
-          }
-          if (outgoingMessage.trim()) await sendWhatsAppText(item.phoneNumberId, item.message.from, outgoingMessage);
-        }
-      } catch (processingError) {
-        await query("DELETE FROM webhook_messages WHERE message_id=$1", [item.message.id]);
-        throw processingError;
+
+      const key = `${item.phoneNumberId}:${item.message.from}`;
+      const existing = pendingWhatsAppBatches.get(key);
+      if (existing) {
+        clearTimeout(existing.timer);
+        existing.messages.push({ id: item.message.id, text: item.message.text.body, timestamp: inboundTimestamp });
+        scheduleWhatsAppBatch(key, existing);
+      } else {
+        const batch: PendingWhatsAppBatch = {
+          phoneNumberId: item.phoneNumberId,
+          customerId: item.message.from,
+          businessSlug: business.slug,
+          messages: [{ id: item.message.id, text: item.message.text.body, timestamp: inboundTimestamp }],
+          timer: setTimeout(() => undefined, 0),
+          startedAt: Date.now()
+        };
+        pendingWhatsAppBatches.set(key, batch);
+        scheduleWhatsAppBatch(key, batch);
       }
     }
+    // Confirmar la recepción a Meta sin esperar la respuesta del modelo.
     return res.sendStatus(200);
   } catch (error) {
-    console.error("Error procesando webhook de WhatsApp:", error);
-    return res.status(500).send("Error procesando webhook.");
+    console.error("Error recibiendo webhook de WhatsApp:", error);
+    return res.status(500).send("Error recibiendo webhook.");
   }
 });
 
@@ -192,20 +256,31 @@ const ownerKnowledgeSchema = z.object({
 });
 app.get("/api/admin/owner-knowledge", requireAdmin, async (_req, res) => {
   try {
-    const result = await query("SELECT company,services,prices,faq,contact,policies,instructions,updated_at FROM owner_bot_knowledge WHERE id=1");
-    res.json(result.rows[0] || { company:"", services:"", prices:"", faq:"", contact:"", policies:"", instructions:"", updated_at:null });
-  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo cargar la información." }); }
+    const business = await query(`SELECT id,slug,name,category,description,products_services,prices,hours,address,payment_methods,human_contact,objective,tone,phone_number_id,prices AS business_prices
+      FROM businesses WHERE is_demo=TRUE LIMIT 1`);
+    const knowledge = await query("SELECT company,services,prices AS knowledge_prices,faq,contact,policies,instructions,updated_at FROM owner_bot_knowledge WHERE id=1");
+    res.json({ ...(business.rows[0] || {}), ...(knowledge.rows[0] || {}), demo_configured: Boolean(business.rows[0]) });
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo cargar la configuración." }); }
 });
 app.put("/api/admin/owner-knowledge", requireAdmin, async (req, res) => {
-  const parsed = ownerKnowledgeSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const knowledgeParsed = ownerKnowledgeSchema.safeParse(req.body);
+  const businessParsed = businessSchema.omit({ slug: true }).safeParse({ ...req.body, prices: req.body.business_prices ?? "" });
+  if (!knowledgeParsed.success || !businessParsed.success) return res.status(400).json({ error: "Revisá los campos de la configuración." });
   try {
-    const d = parsed.data;
+    const d = knowledgeParsed.data;
+    const demo = await query("UPDATE businesses SET name=$1,category=$2,description=$3,products_services=$4,prices=$5,hours=$6,address=$7,payment_methods=$8,human_contact=$9,objective=$10,tone=$11,phone_number_id=$12,updated_at=NOW() WHERE is_demo=TRUE RETURNING id", [businessParsed.data.name,businessParsed.data.category,businessParsed.data.description,businessParsed.data.products_services,businessParsed.data.prices,businessParsed.data.hours,businessParsed.data.address,businessParsed.data.payment_methods,businessParsed.data.human_contact,businessParsed.data.objective,businessParsed.data.tone,businessParsed.data.phone_number_id || null]);
+    if (!demo.rowCount) return res.status(404).json({ error: "No se encontró Negocio Demo. Ejecutá primero la migración 005." });
     const result = await query(`INSERT INTO owner_bot_knowledge (id,company,services,prices,faq,contact,policies,instructions,updated_at)
       VALUES (1,$1,$2,$3,$4,$5,$6,$7,NOW()) ON CONFLICT (id) DO UPDATE SET company=EXCLUDED.company,services=EXCLUDED.services,prices=EXCLUDED.prices,faq=EXCLUDED.faq,contact=EXCLUDED.contact,policies=EXCLUDED.policies,instructions=EXCLUDED.instructions,updated_at=NOW()
-      RETURNING company,services,prices,faq,contact,policies,instructions,updated_at`, [d.company,d.services,d.prices,d.faq,d.contact,d.policies,d.instructions]);
-    res.json(result.rows[0]);
-  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo guardar la información." }); }
+      RETURNING company,services,prices AS knowledge_prices,faq,contact,policies,instructions,updated_at`, [d.company,d.services,d.prices,d.faq,d.contact,d.policies,d.instructions]);
+    res.json({ ...businessParsed.data, ...result.rows[0] });
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo guardar la configuración." }); }
+});
+app.delete("/api/admin/owner-knowledge", requireAdmin, async (_req, res) => {
+  try {
+    await query("UPDATE owner_bot_knowledge SET company='',services='',prices='',faq='',contact='',policies='',instructions='',updated_at=NOW() WHERE id=1");
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo limpiar la información." }); }
 });
 
 app.get("/api/admin/businesses", requireAdmin, async (_req, res) => {
@@ -214,14 +289,16 @@ app.get("/api/admin/businesses", requireAdmin, async (_req, res) => {
 app.post("/api/admin/businesses", requireAdmin, async (req, res) => {
   const parsed = businessSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  if (parsed.data.slug === "demo" || parsed.data.slug === "calcetinfixs") return res.status(400).json({ error: "Ese identificador está reservado para Negocio Demo." });
   try { res.status(201).json(await saveBusiness(parsed.data)); } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
 });
 app.put("/api/admin/businesses/:slug", requireAdmin, async (req, res) => {
   const parsed = businessSchema.omit({ slug: true }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   try {
-    const exists = await query("SELECT id FROM businesses WHERE slug=$1", [req.params.slug]);
+    const exists = await query("SELECT id,is_demo FROM businesses WHERE slug=$1", [req.params.slug]);
     if (!exists.rowCount) return res.status(404).json({ error: "Empresa no encontrada." });
+    if (exists.rows[0].is_demo) return res.status(403).json({ error: "Negocio Demo solo se modifica desde su configuración exclusiva." });
     const data = { ...parsed.data, slug: req.params.slug };
     const saved = await saveBusiness(data);
     res.json(saved);
