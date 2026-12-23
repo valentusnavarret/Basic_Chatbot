@@ -258,9 +258,11 @@ const ownerKnowledgeSchema = z.object({
 });
 app.get("/api/admin/owner-knowledge", requireAdmin, async (_req, res) => {
   try {
-    const business = await query(`SELECT id,slug,name,category,description,products_services,prices,hours,address,payment_methods,human_contact,objective,tone,phone_number_id,prices AS business_prices
-      FROM businesses WHERE is_demo=TRUE LIMIT 1`);
+    await query(`INSERT INTO owner_bot_knowledge (id) VALUES (1) ON CONFLICT (id) DO NOTHING`);
+    const business = await query(`SELECT b.id,b.slug,b.name,b.category,b.description,b.products_services,b.prices AS business_prices,b.hours,b.address,b.payment_methods,b.human_contact,b.objective,b.tone,b.phone_number_id,b.active,b.is_demo
+      FROM businesses b WHERE COALESCE(b.is_demo,FALSE)=TRUE OR b.slug IN ('demo','calcetinfixs') ORDER BY b.is_demo DESC NULLS LAST LIMIT 1`);
     const knowledge = await query("SELECT company,services,prices AS knowledge_prices,faq,contact,policies,instructions,updated_at FROM owner_bot_knowledge WHERE id=1");
+    res.setHeader("Cache-Control", "no-store");
     res.json({ ...(business.rows[0] || {}), ...(knowledge.rows[0] || {}), demo_configured: Boolean(business.rows[0]) });
   } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo cargar la configuración." }); }
 });
