@@ -10,10 +10,13 @@ export async function getBusinessByPhoneNumberId(phoneId: string) {
   return r.rows[0] || null;
 }
 export async function listBusinesses() {
-  const r = await query<Business>("SELECT * FROM businesses WHERE COALESCE(is_demo,FALSE)=FALSE ORDER BY created_at DESC");
+  const r = await query<Business>("SELECT * FROM businesses WHERE COALESCE(is_demo,FALSE)=FALSE AND lower(trim(slug)) NOT IN ('demo','calcetinfixs') AND lower(trim(name)) <> 'negocio demo' ORDER BY created_at DESC");
   return r.rows;
 }
 export async function saveBusiness(input: Record<string, unknown>) {
+  if (["demo", "calcetinfixs"].includes(String(input.slug || "").trim().toLowerCase()) || String(input.name || "").trim().toLowerCase() === "negocio demo") {
+    throw new Error("Negocio Demo se administra exclusivamente desde Configuración de Negocio Demo.");
+  }
   const fields = ["slug","name","category","description","products_services","prices","hours","address","payment_methods","human_contact","objective","tone","phone_number_id"];
   const values = fields.map(k => input[k] ?? null);
   const cols = fields.join(",");
