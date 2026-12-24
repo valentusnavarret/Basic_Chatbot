@@ -70,7 +70,12 @@ function selectedServiceType(history: ChatMessage[]): string | null {
 }
 function assistantRequestedServiceDetails(history: ChatMessage[]) {
   const lastAssistant = [...history].reverse().find(message => message.role === "assistant");
-  return !!lastAssistant && normalize(lastAssistant.content).includes("contanos en un solo mensaje") && normalize(lastAssistant.content).includes("servicio seleccionado:");
+  if (!lastAssistant) return false;
+  // El texto del prompt contiene formato Markdown (*un solo mensaje*). Quitamos
+  // esos caracteres antes de detectar el estado, para que el siguiente mensaje
+  // del cliente se tome siempre como descripción libre del proyecto.
+  const content = normalize(lastAssistant.content).replace(/[*_`~]/g, "").replace(/\s+/g, " ");
+  return content.includes("contanos en un solo mensaje") && content.includes("servicio seleccionado:");
 }
 function serviceDetailsPrompt(type: string) {
   const common = "\n\n🔹 ¿A qué se dedica tu negocio o qué uso tendría el proyecto?\n🔹 ¿Qué te gustaría lograr o resolver?";
