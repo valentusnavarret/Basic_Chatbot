@@ -76,9 +76,6 @@ function demoWelcome(name: string) {
   return `¡Hola! 👋 Qué gusto saludarte. Bienvenido a *${name}* ✨\n\nAyudamos a negocios y emprendimientos a crecer, ahorrar tiempo y vender más mediante soluciones digitales a medida: *Chatbots con IA, Páginas Web y Sistemas de Gestión*. 🚀\n\n¿Cómo te gustaría continuar hoy? Elegí una opción:`;
 }
 
-function isDemoBusiness(b: { is_demo?: boolean; slug: string }) {
-  return b.is_demo === true || ["demo", "calcetinfixs"].includes(b.slug.toLowerCase());
-}
 function isGreeting(text: string) {
   return /^(hola|holaa+|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey|que tal|como va|iniciar|menu|inicio)[!?. ]*$/i.test(normalize(text));
 }
