@@ -56,7 +56,7 @@ function splitAssistantMessages(reply: string): string[] {
 const DEMO_MENU_TEXT = "\n\n*1* Servicios y Precios\n*2* Solicitar un Servicio\n*3* Atención Humana\n\n_Respondé con el número de la opción._";
 const SERVICES_MENU_TEXT = "\n\n*2* Solicitar un Servicio\n*3* Atención Humana\n*0* Volver al inicio";
 function isDemoBusiness(b: { is_demo?: boolean; slug: string }) {
-  return b.is_demo === true || ["demo", "calcetinfixs"].includes(b.slug.toLowerCase());
+  return b.is_demo === true || ["demo", "calcetinfixs", "calcetinfixs-system"].includes(b.slug.toLowerCase());
 }
 function assistantRequestedServiceType(history: ChatMessage[]) {
   const lastAssistant = [...history].reverse().find(message => message.role === "assistant");
