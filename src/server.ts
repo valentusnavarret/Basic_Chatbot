@@ -150,8 +150,9 @@ async function processWhatsAppBatch(batch: PendingWhatsAppBatch) {
         await sendWhatsAppButtons(batch.phoneNumberId, batch.customerId, result.reply || "Elegí una opción:", buttons);
       }
     } else {
-      const outgoingMessages = result.replies?.length
-        ? result.replies
+      const replies = "replies" in result ? result.replies : undefined;
+      const outgoingMessages = replies?.length
+        ? replies
         : splitIntoShortMessages(result.reply || "");
       for (const outgoingMessage of outgoingMessages) {
         if (Date.now() - latestTimestamp > replyWindowMs) {
