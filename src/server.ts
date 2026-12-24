@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createHmac, scryptSync, timingSafeEqual } from "node:crypto";
 import { config, assertProductionConfig } from "./config";
 import { query } from "./db";
-import { getBusinessByPhoneNumberId, listBusinesses, saveBusiness } from "./businesses";
+import { getBusinessByPhoneNumberId, getConfiguredWhatsAppPhoneNumberId, listBusinesses, saveBusiness } from "./businesses";
 import { chat } from "./chat";
 import { extractWhatsAppMessages, sendWhatsAppButtons, sendWhatsAppText } from "./whatsapp";
 import { splitIntoShortMessages } from "./message-format";
@@ -298,6 +298,19 @@ app.delete("/api/admin/owner-knowledge", requireAdmin, async (_req, res) => {
   } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo limpiar la información." }); }
 });
 
+app.get("/api/admin/whatsapp-settings", requireAdmin, async (_req, res) => {
+  try { res.json({ phone_number_id: await getConfiguredWhatsAppPhoneNumberId() || "" }); }
+  catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo cargar la configuración de WhatsApp." }); }
+});
+app.put("/api/admin/whatsapp-settings", requireAdmin, async (req, res) => {
+  const parsed = z.object({ phone_number_id: z.string().trim().min(5).max(100) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Ingresá un Phone Number ID válido." });
+  try {
+    await query("INSERT INTO app_settings(key,value,updated_at) VALUES('whatsapp_phone_number_id',$1,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()", [parsed.data.phone_number_id]);
+    res.json({ ok: true, phone_number_id: parsed.data.phone_number_id });
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "No se pudo guardar el ID." }); }
+});
+
 app.get("/api/admin/businesses", requireAdmin, async (_req, res) => {
   try { res.json(await listBusinesses()); } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
 });
@@ -330,7 +343,7 @@ app.patch("/api/admin/businesses/:slug/active", requireAdmin, async (req, res) =
 });
 app.get("/api/admin/conversations", requireAdmin, async (_req, res) => {
   try {
-    const r = await query(`SELECT c.id,c.customer_id,c.customer_name,c.channel,c.messages,c.human_handoff,c.updated_at,b.name AS business_name,b.slug AS business_slug,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id ORDER BY c.updated_at DESC LIMIT 200`);
+    const r = await query(`SELECT c.id,c.customer_id,c.customer_name,c.channel,c.messages,c.human_handoff,c.updated_at,b.name AS business_name,b.slug AS business_slug,COALESCE((SELECT value FROM app_settings WHERE key='whatsapp_phone_number_id'),b.phone_number_id) AS phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id ORDER BY c.updated_at DESC LIMIT 200`);
     res.json(r.rows);
   } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
 });
@@ -339,7 +352,7 @@ app.post("/api/admin/conversations/:id/reply", requireAdmin, async (req, res) =>
   if (!parsed.success) return res.status(400).json({ error: "La respuesta no puede estar vacía." });
   try {
     const found = await query<{ id: string; customer_id: string; channel: "web" | "whatsapp"; messages: Array<{role:string;content:string}>; phone_number_id: string | null }>(
-      `SELECT c.id,c.customer_id,c.channel,c.messages,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id WHERE c.id=$1`, [req.params.id]);
+      `SELECT c.id,c.customer_id,c.channel,c.messages,COALESCE((SELECT value FROM app_settings WHERE key='whatsapp_phone_number_id'),b.phone_number_id) AS phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id WHERE c.id=$1`, [req.params.id]);
     const conversation = found.rows[0];
     if (!conversation) return res.status(404).json({ error: "Conversación no encontrada." });
     if (conversation.channel === "whatsapp") {
@@ -354,7 +367,7 @@ app.post("/api/admin/conversations/:id/reply", requireAdmin, async (req, res) =>
 app.post("/api/admin/conversations/:id/resume", requireAdmin, async (req, res) => {
   try {
     const found = await query<{ id: string; customer_id: string; channel: "web" | "whatsapp"; messages: Array<{role:string;content:string}>; phone_number_id: string | null }>(
-      "SELECT c.id,c.customer_id,c.channel,c.messages,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id WHERE c.id=$1", [req.params.id]);
+      "SELECT c.id,c.customer_id,c.channel,c.messages,COALESCE((SELECT value FROM app_settings WHERE key='whatsapp_phone_number_id'),b.phone_number_id) AS phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id WHERE c.id=$1", [req.params.id]);
     const conversation = found.rows[0];
     if (!conversation) return res.status(404).json({ error: "Conversación no encontrada." });
     const resumeMessage = "¡Ya estoy de vuelta! A partir de ahora vuelvo a atenderte automáticamente. Si necesitás hablar con una persona, podés pedírmelo cuando quieras.";

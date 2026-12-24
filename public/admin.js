@@ -21,10 +21,11 @@ function setView(view) {
   activeView = view;
   document.querySelectorAll(".view").forEach(el => el.classList.toggle("active", el.id === `view-${view}`));
   document.querySelectorAll(".nav-item").forEach(el => el.classList.toggle("active", el.dataset.view === view));
-  const titles = {overview:"Resumen general",conversations:"Conversaciones",businesses:"Empresas"};
+  const titles = {overview:"Resumen general",conversations:"Conversaciones",businesses:"Empresas",whatsapp:"WhatsApp"};
   $("page-title").textContent = titles[view] || "Administración";
   $("sidebar").classList.remove("open");
   if (view === "conversations") renderConversationList();
+  if (view === "whatsapp") loadWhatsAppSettings();
 }
 function handoffCategory(c) {
   const messages = Array.isArray(c.messages) ? c.messages : [];
@@ -152,3 +153,14 @@ $("business-form").addEventListener("submit",async event=>{
 api("/api/admin/me").then(()=>{showDashboard();return loadData();}).catch(showLogin);
 window.setInterval(()=>{if(!dashboard.classList.contains("hidden")&&!document.hidden)loadData(true);},5000);
 
+
+async function loadWhatsAppSettings() {
+  try { const data = await api("/api/admin/whatsapp-settings"); const field = $("whatsapp-form")?.elements.namedItem("phone_number_id"); if (field) field.value = data.phone_number_id || ""; }
+  catch (error) { $("whatsapp-feedback").textContent = error.message; }
+}
+$("whatsapp-form")?.addEventListener("submit", async event => {
+  event.preventDefault(); const form = event.currentTarget; const button = form.querySelector('button[type="submit"]'); button.disabled = true;
+  try { const data = Object.fromEntries(new FormData(form).entries()); await api("/api/admin/whatsapp-settings", {method:"PUT", body:JSON.stringify(data)}); $("whatsapp-feedback").textContent = "ID de WhatsApp guardado correctamente."; }
+  catch (error) { $("whatsapp-feedback").textContent = error.message; }
+  finally { button.disabled = false; }
+});

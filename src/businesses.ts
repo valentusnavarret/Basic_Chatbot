@@ -6,11 +6,17 @@ export async function getBusinessBySlug(slug: string) {
   return r.rows[0] || null;
 }
 export async function getBusinessByPhoneNumberId(phoneId: string) {
-  const r = await query<Business>("SELECT * FROM businesses WHERE phone_number_id=$1 AND active=true LIMIT 1", [phoneId]);
-  return r.rows[0] || null;
+  const configured = await query<{ phone_number_id: string }>("SELECT value AS phone_number_id FROM app_settings WHERE key='whatsapp_phone_number_id' AND value=$1 LIMIT 1", [phoneId]);
+  if (!configured.rowCount) return null;
+  const system = await query<Business>("SELECT * FROM businesses WHERE slug='calcetinfixs-system' AND active=true LIMIT 1");
+  return system.rows[0] || null;
+}
+export async function getConfiguredWhatsAppPhoneNumberId() {
+  const r = await query<{ value: string }>("SELECT value FROM app_settings WHERE key='whatsapp_phone_number_id' LIMIT 1");
+  return r.rows[0]?.value || null;
 }
 export async function listBusinesses() {
-  const r = await query<Business>("SELECT * FROM businesses WHERE COALESCE(is_demo,FALSE)=FALSE AND lower(trim(slug)) NOT IN ('demo','calcetinfixs') AND lower(trim(name)) <> 'negocio demo' ORDER BY created_at DESC");
+  const r = await query<Business>("SELECT * FROM businesses WHERE COALESCE(is_demo,FALSE)=FALSE AND lower(trim(slug)) NOT IN ('demo','calcetinfixs') AND lower(trim(name)) <> 'negocio demo' AND slug <> 'calcetinfixs-system' ORDER BY created_at DESC");
   return r.rows;
 }
 export async function saveBusiness(input: Record<string, unknown>) {
