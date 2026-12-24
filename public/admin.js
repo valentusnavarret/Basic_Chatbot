@@ -21,7 +21,7 @@ function setView(view) {
   activeView = view;
   document.querySelectorAll(".view").forEach(el => el.classList.toggle("active", el.id === `view-${view}`));
   document.querySelectorAll(".nav-item").forEach(el => el.classList.toggle("active", el.dataset.view === view));
-  const titles = {overview:"Resumen general",conversations:"Conversaciones",businesses:"Empresas",knowledge:"Configuración de Negocio Demo"};
+  const titles = {overview:"Resumen general",conversations:"Conversaciones",businesses:"Empresas"};
   $("page-title").textContent = titles[view] || "Administración";
   $("sidebar").classList.remove("open");
   if (view === "conversations") renderConversationList();
@@ -100,26 +100,12 @@ function renderBusinesses() {
   $("business-count").textContent = businessCache.length;
   $("business-list").innerHTML = businessCache.length ? `<table><thead><tr><th>Empresa</th><th>Identificador</th><th>Estado</th><th>WhatsApp ID</th><th>Acciones</th></tr></thead><tbody>${businessCache.map(b => `<tr><td>${escapeHtml(b.name)}</td><td>${escapeHtml(b.slug)}</td><td><span class="${b.active ? "state-tag" : "state-tag human"}">${b.active ? "Activa" : "Inactiva"}</span></td><td>${escapeHtml(b.phone_number_id || "—")}</td><td><button class="btn ghost" data-edit-business="${escapeHtml(b.slug)}">Editar</button> <button class="btn ghost" data-toggle-business="${escapeHtml(b.slug)}" data-active="${b.active}">${b.active ? "Desactivar" : "Activar"}</button></td></tr>`).join("")}</tbody></table>` : `<div class="empty-note">Todavía no hay empresas registradas.</div>`;
 }
-const knowledgeFields = ["name","category","description","products_services","hours","address","payment_methods","human_contact","phone_number_id","objective","tone","company","services","prices","faq","contact","policies","instructions"];
-async function loadKnowledge() {
-  const data = await api("/api/admin/owner-knowledge");
-  for (const key of knowledgeFields) { const field = document.querySelector(`[name="${key}"]`); if (field) field.value = data[key] || ""; } const businessPrices = document.querySelector(`[name="business_prices"]`); if (businessPrices) businessPrices.value = data.business_prices || ""; const knowledgePrices = document.querySelector(`[name="prices"]`); if (knowledgePrices) knowledgePrices.value = data.knowledge_prices || "";
-  const updated = $("knowledge-updated"); if (updated) updated.textContent = data.updated_at ? `Última actualización: ${new Date(data.updated_at).toLocaleString("es-AR")}` : "Todavía no guardaste información.";
-}
-$("knowledge-form")?.addEventListener("submit", async event => {
-  event.preventDefault(); const form = event.currentTarget; const button = form.querySelector('button[type="submit"]');
-  const data = Object.fromEntries(new FormData(form).entries()); data.business_prices = data.business_prices || ""; data.phone_number_id = String(data.phone_number_id || "").trim() || null; button.disabled = true; button.textContent = "Guardando…";
-  try { const saved = await api("/api/admin/owner-knowledge", {method:"PUT", body:JSON.stringify(data)}); $("knowledge-feedback").textContent = "Configuración de Negocio Demo guardada correctamente."; $("knowledge-updated").textContent = `Última actualización: ${new Date(saved.updated_at).toLocaleString("es-AR")}`; }
-  catch (error) { $("knowledge-feedback").textContent = error.message; }
-  finally { button.disabled = false; button.textContent = "Guardar información"; }
-});
-
 async function loadData(quiet = false) {
   if (!quiet) $("global-error").textContent = "";
   try {
     const [businesses, conversations] = await Promise.all([api("/api/admin/businesses"),api("/api/admin/conversations")]);
     businessCache = businesses; conversationCache = conversations;
-    renderBusinesses(); renderConversations(); if (activeView === "knowledge") await loadKnowledge();
+    renderBusinesses(); renderConversations();
   } catch (error) {
     if (/Sesión|No autorizado/i.test(error.message)) showLogin(); else if (!quiet) $("global-error").textContent = error.message;
   }
@@ -127,7 +113,7 @@ async function loadData(quiet = false) {
 
 document.addEventListener("click", async event => {
   const viewButton = event.target.closest("[data-view]");
-  if (viewButton) { setView(viewButton.dataset.view); if (viewButton.dataset.view === "knowledge") loadKnowledge().catch(e => $("knowledge-feedback").textContent = e.message); return; }
+  if (viewButton) { setView(viewButton.dataset.view); return; }
   const button = event.target.closest("button"); if (!button) return;
   try {
     if (button.dataset.openConversation) { selectedConversationId = button.dataset.openConversation; setView("conversations"); renderConversationList(); renderSelectedConversation(); }
@@ -166,4 +152,3 @@ $("business-form").addEventListener("submit",async event=>{
 api("/api/admin/me").then(()=>{showDashboard();return loadData();}).catch(showLogin);
 window.setInterval(()=>{if(!dashboard.classList.contains("hidden")&&!document.hidden)loadData(true);},5000);
 
-$("clear-knowledge")?.addEventListener("click", async () => { if (!confirm("¿Eliminar todo el conocimiento adicional? Los datos principales del negocio se conservarán.")) return; try { await api("/api/admin/owner-knowledge", {method:"DELETE"}); for (const key of ["company","services","prices","faq","contact","policies","instructions"]) { const field=document.querySelector(`[name="${key}"]`); if(field) field.value=""; } $("knowledge-feedback").textContent="Conocimiento adicional eliminado."; } catch(error) { $("knowledge-feedback").textContent=error.message; } });

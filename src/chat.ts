@@ -119,7 +119,6 @@ export async function chat(slug: string, customerId: string, text: string, chann
       const label: Record<string, string> = {"chatbots":"Chatbots", "paginas web":"Páginas Web", "sistemas de gestion":"Sistemas de Gestión", "servicios personalizados o extra":"Servicios Personalizados o Extra"};
       const serviceLabel = label[type] || "Servicio";
       const reply = `¡Muchas gracias por compartirnos los detalles! 🙌✨\n\n🔔 *SOLICITUD DE SERVICIO — ${serviceLabel}*\n\nRegistramos tu solicitud. Un asesor de *Calcetin Fixs* continuará esta conversación para revisar tu idea y orientarte sobre los próximos pasos.`;
-      await registerLead(business.id, customerId, `[SOLICITUD_COMPRA_SERVICIO][TIPO: ${serviceLabel}] ${rawCommand}. Canal: ${channel}`);
       await saveDemoTurn(business.id, customerId, channel, old, rawCommand, reply, true);
       return { reply, replies: [reply], handoff: true };
     }
@@ -189,7 +188,6 @@ export async function chat(slug: string, customerId: string, text: string, chann
 
     if (command === "demo_advisor") {
       const reply = "*👨‍💻 Conectando con Atención Profesional*\n\n¡Con gusto te ayudamos! Ya sea que tengas una duda puntual, necesites asesoramiento o quieras reportar un inconveniente, estamos para ayudarte. 🤝\n\n🔔 *ATENCIÓN PROFESIONAL — Derivando con un asesor...*\n\nUn integrante de nuestro equipo continuará esta conversación. Mientras tanto, podés escribir tu consulta o contarnos el detalle del problema.";
-      await registerLead(business.id, customerId, `[ATENCION_HUMANA] Solicitó atención humana desde el menú. Canal: ${channel}`);
       await saveDemoTurn(business.id, customerId, channel, old, command, reply, true);
       return { reply, replies: [reply], handoff: true };
     }
