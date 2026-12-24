@@ -24,7 +24,6 @@
       <nav class="main-nav" aria-label="Navegación principal">
         <button class="nav-item active" data-view="overview"><span class="nav-icon">▦</span>Resumen</button>
         <button class="nav-item" data-view="conversations"><span class="nav-icon">◫</span>Conversaciones <span id="nav-conversation-count" class="nav-count">0</span></button>
-        <button class="nav-item" data-view="leads"><span class="nav-icon">♙</span>Potenciales clientes <span id="nav-lead-count" class="nav-count">0</span></button>
         <button class="nav-item" data-view="businesses"><span class="nav-icon">▣</span>Empresas</button>
         <button class="nav-item" data-view="knowledge"><span class="nav-icon">✧</span>Configuración de Negocio Demo</button>
       </nav>
@@ -42,10 +41,9 @@
             <article class="stat-card"><div class="stat-top"><span>Empresas registradas</span><span class="stat-icon">▣</span></div><strong id="business-count">—</strong><small>Negocios en el sistema</small></article>
             <article class="stat-card"><div class="stat-top"><span>Conversaciones</span><span class="stat-icon">◫</span></div><strong id="conversation-count">—</strong><small>Conversaciones recientes</small></article>
             <article class="stat-card"><div class="stat-top"><span>Atención humana</span><span class="stat-icon amber">♧</span></div><strong id="handoff-count">—</strong><small>Requieren seguimiento</small></article>
-            <article class="stat-card"><div class="stat-top"><span>Potenciales clientes</span><span class="stat-icon green">♙</span></div><strong id="lead-count">—</strong><small>Oportunidades registradas</small></article>
           </div>
           <div class="overview-grid"><section class="panel-card"><div class="panel-heading"><div><div class="eyebrow">ACTIVIDAD RECIENTE</div><h2>Últimas conversaciones</h2></div><button class="text-button" data-view="conversations">Ver todas →</button></div><div id="overview-conversations" class="conversation-list compact-list"></div></section>
-          <section class="panel-card"><div class="panel-heading"><div><div class="eyebrow">OPORTUNIDADES</div><h2>Potenciales clientes</h2></div><button class="text-button" data-view="leads">Ver todos →</button></div><div id="overview-leads" class="lead-list"></div></section></div>
+</div>
         </section>
 
         <section class="view" id="view-conversations">
@@ -55,7 +53,6 @@
           </div>
         </section>
 
-        <section class="view" id="view-leads"><div class="page-intro"><div><div class="eyebrow">SEGUIMIENTO COMERCIAL</div><h1>Potenciales clientes</h1><p>Personas que expresaron una intención concreta de contratar o comprar.</p></div></div><section class="panel-card"><div class="panel-heading"><div><h2>Lista de oportunidades</h2><p class="muted">Quitar un contacto de esta lista no elimina su conversación ni su historial.</p></div></div><div id="lead-list" class="lead-list full-list"></div></section></section>
 
         <section class="view" id="view-businesses"><div class="page-intro"><div><div class="eyebrow">CONFIGURACIÓN DE CLIENTES</div><h1>Empresas</h1><p>Administrá los datos y la configuración de los negocios registrados.</p></div></div><section class="panel-card"><div class="panel-heading"><div><h2>Registrar o editar empresa</h2><p class="muted">Los datos guardados se utilizan para configurar la atención de cada negocio.</p></div></div>
           <form id="business-form" class="business-form"><label>Identificador (slug)<input name="slug" placeholder="mi-negocio" pattern="[a-z0-9-]{3,50}" required></label><label>Nombre del negocio<input name="name" required></label><label>Categoría<input name="category" value="Comercio"></label><label>Dirección<input name="address"></label><label class="wide">Descripción<textarea name="description" rows="2"></textarea></label><label class="wide">Productos y servicios<textarea name="products_services" rows="3"></textarea></label><label>Precios<textarea name="prices" rows="2"></textarea></label><label>Horarios<textarea name="hours" rows="2"></textarea></label><label>Medios de pago<input name="payment_methods"></label><label>Contacto humano<input name="human_contact"></label><label>WhatsApp Phone Number ID<input name="phone_number_id"></label><label>Objetivo<input name="objective" value="Atender consultas y captar potenciales clientes"></label><label class="wide">Tono<input name="tone" value="Amable y profesional"></label><div class="wide form-footer"><button class="btn primary" type="submit">Guardar empresa</button><button id="reset-business-form" class="btn ghost" type="button">Limpiar formulario</button><span id="business-feedback" class="feedback"></span></div></form></section><section class="panel-card table-card"><div class="panel-heading"><h2>Empresas registradas</h2></div><div id="business-list" class="table-wrap"></div></section></section>

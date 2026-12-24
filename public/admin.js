@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const loginSection = $("login");
 const dashboard = $("dashboard");
-let businessCache = [], conversationCache = [], leadCache = [];
+let businessCache = [], conversationCache = [];
 let selectedConversationId = null, activeFilter = "all", activeView = "overview";
 
 async function api(path, options = {}) {
@@ -21,7 +21,7 @@ function setView(view) {
   activeView = view;
   document.querySelectorAll(".view").forEach(el => el.classList.toggle("active", el.id === `view-${view}`));
   document.querySelectorAll(".nav-item").forEach(el => el.classList.toggle("active", el.dataset.view === view));
-  const titles = {overview:"Resumen general",conversations:"Conversaciones",leads:"Potenciales clientes",businesses:"Empresas",knowledge:"Configuración de Negocio Demo"};
+  const titles = {overview:"Resumen general",conversations:"Conversaciones",businesses:"Empresas",knowledge:"Configuración de Negocio Demo"};
   $("page-title").textContent = titles[view] || "Administración";
   $("sidebar").classList.remove("open");
   if (view === "conversations") renderConversationList();
@@ -36,7 +36,12 @@ function handoffCategory(c) {
 }
 function handoffLabel(c) {
   const category = handoffCategory(c);
-  return category === "purchase" ? "Solicitud de compra/servicio" : category === "human" ? "Atención humana" : (c.channel === "whatsapp" ? "WhatsApp" : "Chat web");
+  if (category === "purchase") {
+    const allText = (Array.isArray(c.messages) ? c.messages : []).map(m => String(m.content || "")).join(" ");
+    const match = allText.match(/SOLICITUD DE SERVICIO\s*[—-]\s*(Chatbots|Páginas Web|Sistemas de Gestión|Servicios Personalizados o Extra)/i);
+    return match ? `Solicitud · ${match[1]}` : "Solicitud de compra/servicio";
+  }
+  return category === "human" ? "Atención humana" : (c.channel === "whatsapp" ? "WhatsApp" : "Chat web");
 }
 function conversationRow(c, selected = false) {
   const channel = c.channel === "whatsapp" ? "WhatsApp" : "Web";
@@ -91,11 +96,6 @@ function renderConversations() {
   $("overview-conversations").innerHTML = conversationCache.length ? conversationCache.slice(0,6).map(c => conversationRow(c)).join("") : `<div class="empty-note">Todavía no hay conversaciones.</div>`;
   renderConversationList(); renderSelectedConversation();
 }
-function renderLeads() {
-  $("lead-count").textContent = leadCache.length; $("nav-lead-count").textContent = leadCache.length;
-  const html = leadCache.length ? leadCache.map(l => `<article class="lead-card"><span class="customer-avatar">${escapeHtml(initials(l.customer_name || l.customer_id))}</span><div class="lead-card-main"><strong>${escapeHtml(l.customer_name || l.customer_id)}</strong><p>${escapeHtml(l.business_name)} · ${escapeHtml(l.need || "Sin detalle")}</p><small>${l.created_at ? new Date(l.created_at).toLocaleString("es-AR") : ""}</small></div><button class="btn ghost" data-delete-lead="${escapeHtml(l.id)}">Quitar</button></article>`).join("") : `<div class="empty-note">No hay potenciales clientes registrados.</div>`;
-  $("lead-list").innerHTML = html; $("overview-leads").innerHTML = leadCache.length ? leadCache.slice(0,5).map(l => `<article class="lead-card"><span class="customer-avatar">${escapeHtml(initials(l.customer_name || l.customer_id))}</span><div class="lead-card-main"><strong>${escapeHtml(l.customer_name || l.customer_id)}</strong><p>${escapeHtml(l.need || "Consulta comercial")}</p></div></article>`).join("") : `<div class="empty-note">No hay oportunidades registradas.</div>`;
-}
 function renderBusinesses() {
   $("business-count").textContent = businessCache.length;
   $("business-list").innerHTML = businessCache.length ? `<table><thead><tr><th>Empresa</th><th>Identificador</th><th>Estado</th><th>WhatsApp ID</th><th>Acciones</th></tr></thead><tbody>${businessCache.map(b => `<tr><td>${escapeHtml(b.name)}</td><td>${escapeHtml(b.slug)}</td><td><span class="${b.active ? "state-tag" : "state-tag human"}">${b.active ? "Activa" : "Inactiva"}</span></td><td>${escapeHtml(b.phone_number_id || "—")}</td><td><button class="btn ghost" data-edit-business="${escapeHtml(b.slug)}">Editar</button> <button class="btn ghost" data-toggle-business="${escapeHtml(b.slug)}" data-active="${b.active}">${b.active ? "Desactivar" : "Activar"}</button></td></tr>`).join("")}</tbody></table>` : `<div class="empty-note">Todavía no hay empresas registradas.</div>`;
@@ -117,9 +117,9 @@ $("knowledge-form")?.addEventListener("submit", async event => {
 async function loadData(quiet = false) {
   if (!quiet) $("global-error").textContent = "";
   try {
-    const [businesses, conversations, leads] = await Promise.all([api("/api/admin/businesses"),api("/api/admin/conversations"),api("/api/admin/leads")]);
-    businessCache = businesses; conversationCache = conversations; leadCache = leads;
-    renderBusinesses(); renderConversations(); renderLeads(); if (activeView === "knowledge") await loadKnowledge();
+    const [businesses, conversations] = await Promise.all([api("/api/admin/businesses"),api("/api/admin/conversations")]);
+    businessCache = businesses; conversationCache = conversations;
+    renderBusinesses(); renderConversations(); if (activeView === "knowledge") await loadKnowledge();
   } catch (error) {
     if (/Sesión|No autorizado/i.test(error.message)) showLogin(); else if (!quiet) $("global-error").textContent = error.message;
   }
@@ -140,7 +140,6 @@ document.addEventListener("click", async event => {
     if (button.dataset.toggleBusiness) { await api(`/api/admin/businesses/${encodeURIComponent(button.dataset.toggleBusiness)}/active`,{method:"PATCH",body:JSON.stringify({active:button.dataset.active !== "true"})}); await loadData(); }
     if (button.dataset.resume) { if (!confirm("¿Reactivar las respuestas automáticas para esta conversación?")) return; await api(`/api/admin/conversations/${encodeURIComponent(button.dataset.resume)}/resume`,{method:"POST"}); await loadData(true); }
     if (button.dataset.copyCustomer) { await navigator.clipboard.writeText(button.dataset.copyCustomer); button.textContent = "✓"; setTimeout(() => { if (button.isConnected) button.textContent = "⧉"; }, 1200); }
-    if (button.dataset.deleteLead) { if (!confirm("¿Quitar este potencial cliente de la lista? No se eliminará su conversación ni su historial.")) return; await api(`/api/admin/leads/${encodeURIComponent(button.dataset.deleteLead)}`,{method:"DELETE"}); await loadData(true); }
   } catch (error) { alert(error.message); }
 });
 
