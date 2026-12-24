@@ -25,11 +25,11 @@ function renderHistory(messages) {
   lastRendered = signature;
   box.replaceChildren();
   if (!messages || messages.length === 0) {
-    addMessage("¡Hola! Soy el asistente virtual de CalcetinFixs. Elegí qué te gustaría consultar y te voy guiando.", "bot");
+    addMessage("¡Hola! 👋 Qué gusto saludarte. Bienvenido a Calcetin Fixs ✨\n\nAyudamos a negocios y emprendimientos a crecer, ahorrar tiempo y vender más mediante soluciones digitales a medida: Chatbots con IA, Páginas Web y Sistemas de Gestión. 🚀\n\n¿Cómo te gustaría continuar hoy? Elegí una opción:", "bot");
     renderMenuOptions([
-      { id: "demo_services", title: "Ver servicios" },
-      { id: "demo_prices", title: "Consultar precios" },
-      { id: "demo_advisor", title: "Hablar con asesor" }
+      { id: "demo_services", title: "1️⃣ Servicios y Precios" },
+      { id: "demo_request", title: "2️⃣ Solicitar un Servicio" },
+      { id: "demo_advisor", title: "3️⃣ Atención Profesional" }
     ]);
     return;
   }
