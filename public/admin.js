@@ -26,14 +26,27 @@ function setView(view) {
   $("sidebar").classList.remove("open");
   if (view === "conversations") renderConversationList();
 }
+function handoffCategory(c) {
+  const messages = Array.isArray(c.messages) ? c.messages : [];
+  const lastAssistant = [...messages].reverse().find(m => m.role === "assistant");
+  const content = String(lastAssistant?.content || "").toLowerCase();
+  if (content.includes("solicitud de servicio") || content.includes("solicitud_compra_servicio")) return "purchase";
+  if (content.includes("atención profesional") || content.includes("atencion profesional") || content.includes("atención humana") || content.includes("atencion humana")) return "human";
+  return c.human_handoff ? "human" : "none";
+}
+function handoffLabel(c) {
+  const category = handoffCategory(c);
+  return category === "purchase" ? "Solicitud de compra/servicio" : category === "human" ? "Atención humana" : (c.channel === "whatsapp" ? "WhatsApp" : "Chat web");
+}
 function conversationRow(c, selected = false) {
   const channel = c.channel === "whatsapp" ? "WhatsApp" : "Web";
-  return `<button class="conversation-row ${selected ? "selected" : ""}" data-open-conversation="${escapeHtml(c.id)}"><span class="customer-avatar">${escapeHtml(initials(c.customer_id))}</span><span class="row-main"><strong>${escapeHtml(c.customer_id)} · ${escapeHtml(c.business_name)}</strong><small>${escapeHtml(lastMessage(c))}</small></span><span class="row-meta"><span>${shortTime(c.updated_at)}</span><span class="${c.human_handoff ? "state-tag human" : "channel-tag"}">${c.human_handoff ? "Atención humana" : channel}</span></span></button>`;
+  const displayName = String(c.customer_name || "").trim() || c.customer_id;
+  return `<button class="conversation-row ${selected ? "selected" : ""}" data-open-conversation="${escapeHtml(c.id)}"><span class="customer-avatar">${escapeHtml(initials(displayName))}</span><span class="row-main"><strong title="${escapeHtml(displayName)}">${escapeHtml(displayName)} · ${escapeHtml(c.business_name)}</strong><small title="${escapeHtml(lastMessage(c))}">${escapeHtml(lastMessage(c))}</small></span><span class="row-meta"><span>${shortTime(c.updated_at)}</span><span class="${c.human_handoff ? "state-tag human" : "channel-tag"}">${escapeHtml(handoffLabel(c))}</span></span></button>`;
 }
 function filteredConversations() {
   const query = ($("conversation-search")?.value || "").trim().toLowerCase();
-  return conversationCache.filter(c => (activeFilter !== "human" || c.human_handoff) &&
-    (!query || `${c.customer_id} ${c.business_name} ${lastMessage(c)}`.toLowerCase().includes(query)));
+  return conversationCache.filter(c => (activeFilter === "all" || (activeFilter === "human" && c.human_handoff && handoffCategory(c) === "human") || (activeFilter === "purchase" && c.human_handoff && handoffCategory(c) === "purchase")) &&
+    (!query || `${c.customer_name || ""} ${c.customer_id} ${c.business_name} ${lastMessage(c)}`.toLowerCase().includes(query)));
 }
 function renderConversationList() {
   const list = filteredConversations();
@@ -59,7 +72,8 @@ function renderSelectedConversation() {
   if (!c) { $("chat-detail").innerHTML = `<div class="empty-chat"><div class="empty-chat-icon">◫</div><h2>Seleccioná una conversación</h2><p>El historial y las opciones de respuesta aparecerán acá.</p></div>`; return; }
   const activeReply = $("reply-form");
   if (activeReply && activeReply.contains(document.activeElement)) { renderMessages(c); return; }
-  $("chat-detail").innerHTML = `<header class="chat-header"><div><strong>${escapeHtml(c.customer_id)}</strong><small>${escapeHtml(c.business_name)} · ${c.channel === "whatsapp" ? "WhatsApp" : "Chat web"}</small></div><div class="chat-header-actions"><span class="${c.human_handoff ? "state-tag human" : "channel-tag"}">${c.human_handoff ? "Atención humana activa" : "Atención automatizada"}</span>${c.human_handoff ? `<button class="btn ghost" data-resume="${escapeHtml(c.id)}">Reactivar bot</button>` : ""}</div></header><div id="message-stream" class="message-stream"></div><form id="reply-form" class="reply-box"><textarea name="message" maxlength="4000" placeholder="${c.human_handoff ? "Escribí una respuesta para el cliente…" : "Escribí para tomar la atención de esta conversación…"}" required></textarea><div class="reply-footer"><small>${c.human_handoff ? "Atención humana activa" : "Al enviar, la conversación pasará a atención humana"} · ${c.channel === "whatsapp" ? "WhatsApp" : "chat web"}.</small><button class="btn primary" type="submit">${c.human_handoff ? "Enviar respuesta ↗" : "Tomar y responder ↗"}</button></div></form>`;
+  const displayName = String(c.customer_name || "").trim() || c.customer_id;
+  $("chat-detail").innerHTML = `<header class="chat-header"><div class="chat-customer-identity"><strong>${escapeHtml(displayName)}</strong><div class="chat-customer-id"><small>${escapeHtml(c.customer_id)}</small><button type="button" class="copy-customer-id" data-copy-customer="${escapeHtml(c.customer_id)}" title="Copiar número o ID" aria-label="Copiar número o ID">⧉</button></div><small>${escapeHtml(c.business_name)} · ${c.channel === "whatsapp" ? "WhatsApp" : "Chat web"}</small></div><div class="chat-header-actions"><span class="${c.human_handoff ? "state-tag human" : "channel-tag"}">${c.human_handoff ? escapeHtml(handoffLabel(c)) + " activa" : "Atención automatizada"}</span>${c.human_handoff ? `<button class="btn ghost" data-resume="${escapeHtml(c.id)}">Reactivar bot</button>` : ""}</div></header><div id="message-stream" class="message-stream"></div><form id="reply-form" class="reply-box"><textarea name="message" maxlength="4000" placeholder="${c.human_handoff ? "Escribí una respuesta para el cliente…" : "Escribí para tomar la atención de esta conversación…"}" required></textarea><div class="reply-footer"><small>${c.human_handoff ? "Atención humana activa" : "Al enviar, la conversación pasará a atención humana"} · ${c.channel === "whatsapp" ? "WhatsApp" : "chat web"}.</small><button class="btn primary" type="submit">${c.human_handoff ? "Enviar respuesta ↗" : "Tomar y responder ↗"}</button></div></form>`;
   renderMessages(c);
   const replyForm = $("reply-form");
   if (replyForm) replyForm.addEventListener("submit", async event => {
@@ -125,6 +139,7 @@ document.addEventListener("click", async event => {
     }
     if (button.dataset.toggleBusiness) { await api(`/api/admin/businesses/${encodeURIComponent(button.dataset.toggleBusiness)}/active`,{method:"PATCH",body:JSON.stringify({active:button.dataset.active !== "true"})}); await loadData(); }
     if (button.dataset.resume) { if (!confirm("¿Reactivar las respuestas automáticas para esta conversación?")) return; await api(`/api/admin/conversations/${encodeURIComponent(button.dataset.resume)}/resume`,{method:"POST"}); await loadData(true); }
+    if (button.dataset.copyCustomer) { await navigator.clipboard.writeText(button.dataset.copyCustomer); button.textContent = "✓"; setTimeout(() => { if (button.isConnected) button.textContent = "⧉"; }, 1200); }
     if (button.dataset.deleteLead) { if (!confirm("¿Quitar este potencial cliente de la lista? No se eliminará su conversación ni su historial.")) return; await api(`/api/admin/leads/${encodeURIComponent(button.dataset.deleteLead)}`,{method:"DELETE"}); await loadData(true); }
   } catch (error) { alert(error.message); }
 });

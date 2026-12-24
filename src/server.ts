@@ -329,7 +329,7 @@ app.patch("/api/admin/businesses/:slug/active", requireAdmin, async (req, res) =
 });
 app.get("/api/admin/conversations", requireAdmin, async (_req, res) => {
   try {
-    const r = await query(`SELECT c.id,c.customer_id,c.channel,c.messages,c.human_handoff,c.updated_at,b.name AS business_name,b.slug AS business_slug,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id ORDER BY c.updated_at DESC LIMIT 200`);
+    const r = await query(`SELECT c.id,c.customer_id,c.customer_name,c.channel,c.messages,c.human_handoff,c.updated_at,b.name AS business_name,b.slug AS business_slug,b.phone_number_id FROM conversations c JOIN businesses b ON b.id=c.business_id ORDER BY c.updated_at DESC LIMIT 200`);
     res.json(r.rows);
   } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : "Error" }); }
 });

@@ -25,12 +25,7 @@ function renderHistory(messages) {
   lastRendered = signature;
   box.replaceChildren();
   if (!messages || messages.length === 0) {
-    addMessage("¡Hola! 👋 Qué gusto saludarte. Bienvenido a Calcetin Fixs ✨\n\nAyudamos a negocios y emprendimientos a crecer, ahorrar tiempo y vender más mediante soluciones digitales a medida: Chatbots con IA, Páginas Web y Sistemas de Gestión. 🚀\n\n¿Cómo te gustaría continuar hoy? Elegí una opción:", "bot");
-    renderMenuOptions([
-      { id: "demo_services", title: "1️⃣ Servicios y Precios" },
-      { id: "demo_request", title: "2️⃣ Solicitar un Servicio" },
-      { id: "demo_advisor", title: "3️⃣ Atención Profesional" }
-    ]);
+    addMessage("¡Hola! 👋 Qué gusto saludarte. Bienvenido a *Calcetin Fixs* ✨\n\nAyudamos a negocios y emprendimientos a crecer, ahorrar tiempo y vender más mediante soluciones digitales a medida: *Chatbots con IA, Páginas Web y Sistemas de Gestión*. 🚀\n\n¿Cómo te gustaría continuar hoy? Elegí una opción:\n\n1️⃣ Servicios y Precios\n2️⃣ Solicitar un Servicio\n3️⃣ Atención Humana\n4️⃣ Servicios Personalizados o Extra\n\nRespondé con el número de la opción.", "bot");
     return;
   }
   for (const message of messages) {
@@ -39,28 +34,6 @@ function renderHistory(messages) {
   }
 }
 
-
-function renderMenuOptions(options) {
-  const previous = document.getElementById("chat-menu-options");
-  if (previous) previous.remove();
-  if (!Array.isArray(options) || !options.length || currentHandoff) return;
-  const wrap = document.createElement("div");
-  wrap.id = "chat-menu-options";
-  wrap.className = "chat-menu-options";
-  for (const option of options) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "chat-menu-option";
-    button.textContent = option.title;
-    button.addEventListener("click", () => {
-      input.value = option.id;
-      form.requestSubmit();
-    });
-    wrap.appendChild(button);
-  }
-  box.appendChild(wrap);
-  box.scrollTop = box.scrollHeight;
-}
 
 async function syncConversation() {
   if (polling) return;
@@ -105,7 +78,7 @@ form.addEventListener("submit", async (event) => {
     if (typing) typing.remove();
     if (!response.ok) throw new Error(data.error || `No se pudo completar la consulta (HTTP ${response.status}).`);
     await syncConversation();
-    renderMenuOptions(data.interactiveButtons);
+
   } catch (error) {
     if (typing) typing.remove();
     await syncConversation();
