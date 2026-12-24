@@ -25,13 +25,41 @@ function renderHistory(messages) {
   lastRendered = signature;
   box.replaceChildren();
   if (!messages || messages.length === 0) {
-    addMessage("¡Hola! ¿En qué puedo ayudarte?", "bot");
+    addMessage("¡Hola! Soy el asistente virtual de CalcetinFixs. Elegí qué te gustaría consultar y te voy guiando.", "bot");
+    renderMenuOptions([
+      { id: "demo_services", title: "Ver servicios" },
+      { id: "demo_prices", title: "Consultar precios" },
+      { id: "demo_advisor", title: "Hablar con asesor" }
+    ]);
     return;
   }
   for (const message of messages) {
     const role = message.role === "user" ? "user" : "bot";
     addMessage(message.content || "", role, message.role === "human" ? "human-reply" : "");
   }
+}
+
+
+function renderMenuOptions(options) {
+  const previous = document.getElementById("chat-menu-options");
+  if (previous) previous.remove();
+  if (!Array.isArray(options) || !options.length || currentHandoff) return;
+  const wrap = document.createElement("div");
+  wrap.id = "chat-menu-options";
+  wrap.className = "chat-menu-options";
+  for (const option of options) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chat-menu-option";
+    button.textContent = option.title;
+    button.addEventListener("click", () => {
+      input.value = option.id;
+      form.requestSubmit();
+    });
+    wrap.appendChild(button);
+  }
+  box.appendChild(wrap);
+  box.scrollTop = box.scrollHeight;
 }
 
 async function syncConversation() {
@@ -77,6 +105,7 @@ form.addEventListener("submit", async (event) => {
     if (typing) typing.remove();
     if (!response.ok) throw new Error(data.error || `No se pudo completar la consulta (HTTP ${response.status}).`);
     await syncConversation();
+    renderMenuOptions(data.interactiveButtons);
   } catch (error) {
     if (typing) typing.remove();
     await syncConversation();

@@ -93,7 +93,7 @@ export async function chat(slug: string, customerId: string, text: string, chann
   const handoff = result.rows[0]?.human_handoff || false;
 
   // Negocio Demo funciona como menú interactivo determinista: no llama a Claude ni a otro modelo.
-  if (isDemoBusiness(business) && channel === "whatsapp") {
+  if (isDemoBusiness(business)) {
     const rawCommand = text.trim();
     const plain = normalize(rawCommand);
     const command = rawCommand.startsWith("demo_") ? rawCommand :
@@ -102,7 +102,6 @@ export async function chat(slug: string, customerId: string, text: string, chann
       /\b(servicio|servicios|ofrecen|ofrecen|productos)\b/.test(plain) ? "demo_services" :
       /\b(beneficio|beneficios|ayudar|util|sirve)\b/.test(plain) ? "demo_benefits" :
       /\b(chatbot|chat bot|que es)\b/.test(plain) ? "demo_what" : rawCommand;
-    const contact = business.human_contact?.trim() || "";
     const menu = (reply: string, buttons = DEMO_MENU) => ({ reply, replies: [reply], handoff: false, interactiveButtons: buttons });
     if (handoff) return { reply: "Esta conversación está derivada al equipo de atención humana.", replies: [], handoff: true };
     if (isGreeting(command) || ["demo_home", "demo_back"].includes(command)) {
@@ -133,12 +132,8 @@ export async function chat(slug: string, customerId: string, text: string, chann
       return menu(reply, PRICE_MENU);
     }
     if (command === "demo_advisor") {
-      if (!contact) {
-        const reply = "En este momento no tenemos un número de contacto configurado. Podés seguir consultándome por acá.";
-        await saveDemoTurn(business.id, customerId, channel, old, command, reply);
-        return { reply, replies: [reply], handoff: false };
-      }
-      const reply = `Para avanzar con la contratación o consultar tu caso, escribile directamente a nuestro equipo al ${contact}. Allí podés contarles qué servicio te interesa y cómo te gustaría utilizarlo. Esta conversación automática queda pausada.`;
+      const reply = "Perfecto. Derivé esta conversación a atención humana. Un integrante del equipo continuará respondiéndote por este mismo chat.";
+      await registerLead(business.id, customerId, `Solicitó atención humana desde el menú. Canal: ${channel}`);
       await saveDemoTurn(business.id, customerId, channel, old, command, reply, true);
       return { reply, replies: [reply], handoff: true };
     }

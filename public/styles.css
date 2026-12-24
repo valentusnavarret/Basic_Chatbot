@@ -173,3 +173,7 @@ a { color: inherit; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+.chat-menu-options { display: flex; flex-wrap: wrap; gap: 8px; max-width: 92%; padding: 2px 0 5px; }
+.chat-menu-option { border: 1px solid rgba(22,217,255,.45); border-radius: 9px; padding: 9px 12px; background: #102b45; color: #dcecff; font: inherit; font-size: 11px; cursor: pointer; }
+.chat-menu-option:hover { background: #174365; border-color: #16d9ff; }
