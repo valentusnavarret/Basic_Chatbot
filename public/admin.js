@@ -64,14 +64,21 @@ function renderMessages(c) {
   const stream = $("message-stream");
   if (!stream) return;
   const previousCount = Number(stream.dataset.count || -1);
-  if (previousCount === messages.length && stream.dataset.last === String(messages[messages.length - 1]?.content || "")) return;
+  const previousLast = stream.dataset.last || "";
+  const oldScrollTop = stream.scrollTop;
+  const oldDistanceFromBottom = stream.scrollHeight - stream.clientHeight - stream.scrollTop;
+  const wasNearBottom = oldDistanceFromBottom < 80;
+  if (previousCount === messages.length && previousLast === String(messages[messages.length - 1]?.content || "")) return;
   stream.innerHTML = messages.map(m => {
     const role = m.role === "human" ? "human" : (m.role === "user" || m.role === "customer" ? "customer" : "assistant");
     const label = role === "human" ? "Asesor" : role === "customer" ? "Cliente" : "Chatbot";
     return `<div class="message ${role}">${escapeHtml(m.content)}<small>${label}</small></div>`;
   }).join("") || `<div class="empty-note">Todavía no hay mensajes.</div>`;
   stream.dataset.count = String(messages.length); stream.dataset.last = String(messages[messages.length - 1]?.content || "");
-  stream.scrollTop = stream.scrollHeight;
+  // Mantener la posición de lectura durante el polling. Solo seguir el final
+  // automáticamente si el administrador ya estaba leyendo los mensajes recientes.
+  if (wasNearBottom) stream.scrollTop = stream.scrollHeight;
+  else stream.scrollTop = oldScrollTop;
 }
 function renderSelectedConversation() {
   const c = conversationCache.find(item => item.id === selectedConversationId);

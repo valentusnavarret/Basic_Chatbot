@@ -177,3 +177,25 @@ a { color: inherit; }
 .chat-menu-options { display: flex; flex-wrap: wrap; gap: 8px; max-width: 92%; padding: 2px 0 5px; }
 .chat-menu-option { border: 1px solid rgba(22,217,255,.45); border-radius: 9px; padding: 9px 12px; background: #102b45; color: #dcecff; font: inherit; font-size: 11px; cursor: pointer; }
 .chat-menu-option:hover { background: #174365; border-color: #16d9ff; }
+
+/* Catálogo visual de soluciones de CalcetinFixs */
+.services-showcase { background: linear-gradient(180deg, #07101e, #050914); border-top: 1px solid var(--line); }
+.service-showcase-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 36px; }
+.service-showcase-card { display: grid; grid-template-columns: minmax(150px, .8fr) 1.2fr; min-height: 250px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(145deg, rgba(14,34,59,.92), rgba(7,17,32,.96)); box-shadow: 0 16px 45px rgba(0,0,0,.16); }
+.service-image { min-height: 250px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: radial-gradient(circle at 50% 42%, rgba(22,217,255,.15), transparent 65%), #09182b; }
+.service-image img { width: 100%; height: 100%; max-height: 280px; object-fit: contain; }
+.service-showcase-card:not(.service-chatbot) .service-image img[src$="Banner.png"] { object-fit: cover; }
+.service-mascot-image img { padding: 15px; }
+.service-content { padding: 25px 24px; display: flex; flex-direction: column; align-items: flex-start; }
+.service-kicker { color: var(--cyan); font-size: 9px; font-weight: 850; letter-spacing: 1.5px; }
+.service-content h3 { margin: 12px 0 9px; font-size: 22px; letter-spacing: -.7px; }
+.service-content p { margin: 0 0 20px; color: var(--muted); font-size: 12px; line-height: 1.75; }
+.service-content a { margin-top: auto; color: var(--cyan); text-decoration: none; font-size: 11px; font-weight: 800; }
+.service-content a:hover { color: white; }
+.services-contact { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-top: 24px; padding: 25px 28px; border: 1px solid rgba(22,217,255,.25); border-radius: 14px; background: rgba(8,31,53,.62); }
+.services-contact strong { font-size: 15px; }
+.services-contact p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.brand img { object-fit: contain; image-rendering: auto; padding: 2px; background: #071426; }
+.chat-avatar img { object-fit: contain; image-rendering: auto; }
+@media (max-width: 900px) { .service-showcase-grid { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .service-showcase-card { grid-template-columns: 115px minmax(0,1fr); min-height: 220px; } .service-image { min-height: 220px; } .service-content { padding: 19px 16px; } .service-content h3 { font-size: 18px; } .services-contact { align-items: flex-start; flex-direction: column; padding: 22px; } }

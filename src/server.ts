@@ -229,7 +229,7 @@ app.post("/api/chat/:slug", async (req, res) => {
   if (hitLimit(chatAttempts, `${ip}:${req.params.slug}`, 30, 60 * 1000)) return res.status(429).json({ error: "Demasiados mensajes. Esperá un momento e intentá nuevamente." });
   const parsed = z.object({ message: z.string().trim().min(1).max(4000), sessionId: z.string().trim().min(1).max(120) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Mensaje o sesión inválidos." });
-  try { return res.json(await chat(req.params.slug, parsed.data.sessionId, parsed.data.message)); }
+  try { return res.json(await chat((req.params.slug === "demo" ? "calcetinfixs-system" : req.params.slug), parsed.data.sessionId, parsed.data.message)); }
   catch (error) {
     const message = error instanceof Error ? error.message : "Error interno";
     return res.status(message.includes("negocio activo") ? 404 : 500).json({ error: message });
@@ -249,7 +249,7 @@ app.get("/api/chat/:slug/:sessionId/messages", async (req, res) => {
       `SELECT c.messages, c.human_handoff
        FROM conversations c JOIN businesses b ON b.id=c.business_id
        WHERE b.slug=$1 AND c.customer_id=$2 AND c.channel='web' AND b.active=TRUE LIMIT 1`,
-      [slug, sessionId]
+      [slug === "demo" ? "calcetinfixs-system" : slug, sessionId]
     );
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     return res.json({ messages: result.rows[0]?.messages || [], handoff: result.rows[0]?.human_handoff || false });

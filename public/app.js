@@ -12,7 +12,13 @@ function addMessage(text, who, extraClass = "") {
   row.className = `message-row ${who === "user" ? "user-row" : "bot-row"}`;
   const bubble = document.createElement("div");
   bubble.className = `bubble ${who === "user" ? "user" : "bot"} ${extraClass}`.trim();
-  bubble.textContent = text;
+  // Renderizado seguro de negritas/cursivas del contenido preconfigurado.
+  const escaped = String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  bubble.innerHTML = escaped
+    .replace(/\*\*(.+?)\*\*/gs, "<strong>$1</strong>")
+    .replace(/\*(.+?)\*/gs, "<strong>$1</strong>")
+    .replace(/_(.+?)_/gs, "<em>$1</em>")
+    .replace(/\n/g, "<br>");
   row.appendChild(bubble);
   box.appendChild(row);
   box.scrollTop = box.scrollHeight;
@@ -25,7 +31,7 @@ function renderHistory(messages) {
   lastRendered = signature;
   box.replaceChildren();
   if (!messages || messages.length === 0) {
-    addMessage("¡Hola! 👋 Qué gusto saludarte. Bienvenido a *Calcetin Fixs* ✨\n\nAyudamos a negocios y emprendimientos a crecer, ahorrar tiempo y vender más mediante soluciones digitales a medida: *Chatbots con IA, Páginas Web y Sistemas de Gestión*. 🚀\n\n¿Cómo te gustaría continuar hoy? Elegí una opción:\n\n1️⃣ Servicios y Precios\n2️⃣ Solicitar un Servicio\n3️⃣ Atención Humana\n4️⃣ Servicios Personalizados o Extra\n\nRespondé con el número de la opción.", "bot");
+    addMessage("¡Hola! 👋 Qué gusto saludarte. Bienvenido a *Calcetin Fixs* ✨\n\nAyudamos a negocios y emprendimientos a crecer, ahorrar tiempo y vender más mediante soluciones digitales a medida: *Chatbots con IA, Páginas Web y Sistemas de Gestión*. 🚀\n\n¿Cómo te gustaría continuar hoy? Elegí una opción:\n\n1 Servicios y Precios\n2 Solicitar un Servicio\n3 Atención Humana\n\nRespondé con el número de la opción.", "bot");
     return;
   }
   for (const message of messages) {
@@ -39,7 +45,7 @@ async function syncConversation() {
   if (polling) return;
   polling = true;
   try {
-    const response = await fetch(`/api/chat/demo/${encodeURIComponent(sessionId)}/messages`, { cache: "no-store" });
+    const response = await fetch(`/api/chat/calcetinfixs-system/${encodeURIComponent(sessionId)}/messages`, { cache: "no-store" });
     if (!response.ok) return;
     const data = await response.json();
     currentHandoff = Boolean(data.handoff);
@@ -69,7 +75,7 @@ form.addEventListener("submit", async (event) => {
   addMessage(message, "user");
   const typing = currentHandoff ? null : addMessage("Estoy preparando una respuesta…", "bot", "typing");
   try {
-    const response = await fetch("/api/chat/demo", {
+    const response = await fetch("/api/chat/calcetinfixs-system", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message, sessionId })

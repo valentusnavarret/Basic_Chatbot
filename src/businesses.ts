@@ -2,7 +2,11 @@ import { query } from "./db";
 import { Business } from "./types";
 
 export async function getBusinessBySlug(slug: string) {
-  const r = await query<Business>("SELECT * FROM businesses WHERE slug=$1 AND active=true LIMIT 1", [slug]);
+  const normalized = String(slug || "").trim().toLowerCase();
+  // El chatbot institucional usa siempre el registro interno calcetinfixs-system.
+  // Los slugs históricos demo/calcetinfixs se mantienen como alias para el chat web.
+  const target = ["demo", "calcetinfixs"].includes(normalized) ? "calcetinfixs-system" : normalized;
+  const r = await query<Business>("SELECT * FROM businesses WHERE lower(trim(slug))=$1 AND active=true LIMIT 1", [target]);
   return r.rows[0] || null;
 }
 export async function getBusinessByPhoneNumberId(phoneId: string) {
