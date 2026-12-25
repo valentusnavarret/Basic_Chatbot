@@ -22,11 +22,18 @@ function safeEqual(a: string, b: string) {
   const aa = Buffer.from(a); const bb = Buffer.from(b);
   return aa.length === bb.length && timingSafeEqual(aa, bb);
 }
-function verifyPassword(password: string, stored: string) {
+function verifyPassword(password: string, storedValue: string) {
+  // Render environment values are sometimes pasted with surrounding quotes or
+  // whitespace. Normalize only the stored hash; never trim the user's password.
+  const stored = String(storedValue || "").trim().replace(/^([\"'])(.*)\1$/, "$2");
   const parts = stored.split("$");
-  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
-  try { return safeEqual(scryptSync(password, Buffer.from(parts[1], "hex"), 64).toString("hex"), parts[2]); }
-  catch { return false; }
+  if (parts.length !== 3 || parts[0] !== "scrypt" || !/^[a-f0-9]+$/i.test(parts[1]) || !/^[a-f0-9]{128}$/i.test(parts[2])) return false;
+  try {
+    const salt = Buffer.from(parts[1], "hex");
+    if (salt.length < 8) return false;
+    const calculated = scryptSync(password, salt, 64).toString("hex");
+    return safeEqual(calculated.toLowerCase(), parts[2].toLowerCase());
+  } catch { return false; }
 }
 function sign(payload: string) { return createHmac("sha256", config.adminSessionSecret).update(payload).digest("hex"); }
 function makeSession(username: string) {
@@ -80,7 +87,7 @@ app.post("/api/admin/login", (req, res) => {
   if (hitLimit(loginAttempts, ip, 8, 15 * 60 * 1000)) return res.status(429).json({ error: "Demasiados intentos. Esperá 15 minutos." });
   const parsed = z.object({ username: z.string().min(1).max(100), password: z.string().min(1).max(200) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Completá usuario y contraseña." });
-  const valid = safeEqual(parsed.data.username, config.adminUsername) && verifyPassword(parsed.data.password, config.adminPasswordHash);
+  const valid = safeEqual(parsed.data.username.trim(), config.adminUsername.trim()) && verifyPassword(parsed.data.password, config.adminPasswordHash);
   if (!valid) return res.status(401).json({ error: "Usuario o contraseña incorrectos." });
   loginAttempts.delete(ip); setSessionCookie(res, makeSession(config.adminUsername));
   return res.json({ ok: true, username: config.adminUsername });
